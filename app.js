@@ -177,7 +177,7 @@
   }
 
   function logout() {
-    S.auth = null; S.user = null; S.data = null; S.coach = null; S.cplanGroup = null; S.c2 = null; S.hall = null; S.view = null; S.date = todayISO(); S.planWeekStart = null;
+    S.auth = null; S.user = null; S.data = null; S.coach = null; S.cplanGroup = null; S.c2 = null; S.st = null; S.hall = null; S.view = null; S.date = todayISO(); S.planWeekStart = null;
     store.del('auth'); store.del('cache_athlete'); store.del('cache_coach');
     showLogin();
   }
@@ -424,7 +424,30 @@
     store.del('c2code');
     try { const r = await api('c2Connect', { code }); S.c2 = r.c2; toast('Concept2 verbunden ✓'); } catch (e) { toast(e.message); }
   }
-  function c2CardHTML() { return '<div id="c2card"></div>'; }
+  function c2CardHTML() { return '<div id="c2card"></div><div id="stcard"></div>'; }
+  // ------------------------------------------------------------ Strava (nur freigeschaltete Sportler)
+  async function stStatus(force) {
+    if (S.st && !force) return S.st;
+    try { const r = await api('stStatus', {}); S.st = r.strava; } catch (e) { S.st = { configured: false, allowed: false, connected: false, error: e.message }; }
+    return S.st;
+  }
+  async function stFinish() {
+    const code = store.get('stcode');
+    if (!code || !S.user || S.user.role === 'coach') return;
+    store.del('stcode');
+    try { const r = await api('stConnect', { code }); S.st = r.strava; toast('Strava verbunden ✓'); } catch (e) { toast(e.message); }
+  }
+  async function fillStCard(ctx) {
+    const el = $('#stcard'); if (!el || ctx.isCoach || !(S.user && S.user.strava)) return;
+    const c = await stStatus();
+    if (!c.configured || !c.allowed) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="card mt2 stcard"><div class="row between"><b>Strava</b>${c.connected ? '<span class="chip good">verbunden ✓</span>' : '<span class="chip">freigeschaltet</span>'}</div>
+      ${c.connected ? `<div class="faint">${c.stuser ? esc(c.stuser) + ' · ' : ''}seit ${esc(c.since)}. Beim Protokollieren unten auf „Aus Strava laden“ tippen – Link, Minuten, km und Puls werden übernommen.</div>
+        <div class="row mt"><button class="btn small ghost" id="stoff">Trennen</button></div>`
+      : `<div class="faint">Verbinde dein Strava-Konto, dann lassen sich deine Aktivitäten direkt ins Protokoll übernehmen.</div><a class="btn small mt stbtn" href="${esc(c.authUrl)}">Mit Strava verbinden</a>`}</div>`;
+    const off = $('#stoff'); if (off) off.onclick = async () => { if (!confirm('Strava-Verbindung trennen?')) return; try { const r = await api('stDisconnect', {}); S.st = r.strava; fillStCard(ctx); } catch (e) { toast(e.message); } };
+  }
+  const ST_SPORT = (a) => { const t = a.type || ''; if (t === 'VirtualRow' || (t === 'Rowing' && a.trainer)) return 'Ergo'; if (t === 'Rowing') return 'Rudern'; if (/Ride/.test(t)) return a.trainer || t === 'VirtualRide' ? 'Spinning' : 'Rad'; if (/Run/.test(t)) return 'Laufen'; if (t === 'Swim') return 'Schwimmen'; if (t === 'InlineSkate') return 'Inliner'; if (t === 'Yoga') return 'Yoga'; return 'Sonstiges'; };
   async function fillC2Card(ctx) {
     const el = $('#c2card'); if (!el || ctx.isCoach) return;
     const c = await c2Status();
@@ -532,6 +555,7 @@
     html += installHint();
     app.innerHTML = html;
     fillC2Card(ctx);
+    fillStCard(ctx);
     bindDayNav();
     bindUnitButtons(app, ctx);
     const ax = $('#addextra'); if (ax) ax.onclick = () => openLogForm(ctx, null, null, S.date);
@@ -1348,7 +1372,7 @@
         <label class="upload">${ICON.camera}<span>Foto hinzufügen</span><input type="file" id="ffile" accept="image/*" multiple></label>
         <div class="files" id="fprev"></div></div>`;
       h += `<div class="formsec"><h3>Kommentar</h3><textarea class="in" id="fcomment" placeholder="Wie lief's? Technik, Wetter, Gefühl …">${esc(log ? log.comment : '')}</textarea></div>`;
-      h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen.</div><input class="in" id="fstrava" type="url" inputmode="url" autocomplete="off" placeholder="https://www.strava.com/activities/…" value="${esc(log && log.strava ? log.strava : '')}"></div>`;
+      h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen.</div><input class="in" id="fstrava" type="url" inputmode="url" autocomplete="off" placeholder="https://www.strava.com/activities/…" value="${esc(log && log.strava ? log.strava : '')}">${(ctx.isCoach ? ctx.athlete.strava : S.user && S.user.strava) && !isKraft ? '<button type="button" class="btn small secondary mt" id="fstrload">Aus Strava laden</button><div id="fstrbox"></div>' : ''}</div>`;
       body.innerHTML = h;
 
       // Events
@@ -1384,6 +1408,36 @@
         const i = $$('[data-w]', wl).length;
         st.extraEx.push(name);
         wl.insertAdjacentHTML('beforeend', `<div class="wrow"><div class="nm">${esc(name)}</div><input class="in" data-w="${i}" data-wname="${esc(name)}" inputmode="decimal" placeholder="kg"></div>`);
+      };
+      const sl = $('#fstrload');
+      if (sl) sl.onclick = async () => {
+        const box = $('#fstrbox');
+        sl.disabled = true; sl.textContent = 'Lädt …';
+        try {
+          const r = await api('stActivities', { athlete: ctx.isCoach ? ctx.athlete.name : undefined, date: snapDate() });
+          const acts = r.activities || [];
+          sl.disabled = false; sl.textContent = 'Aus Strava laden';
+          if (!acts.length) { box.innerHTML = '<div class="faint mt">Keine Strava-Aktivität an diesem Tag gefunden.</div>'; return; }
+          const lbl = (a) => `${a.start.slice(11, 16)} · ${a.name} · ${Math.round(a.elapsed / 60)} min${a.dist ? ' · ' + fmtNum(a.dist / 1000, 2) + ' km' : ''}${a.hr ? ' · HF ' + a.hr : ''}`;
+          box.innerHTML = '<div class="faint mt">Welche Aktivität?</div>' + acts.map((a, k) => `<button type="button" class="btn small secondary block mt" data-sta="${k}">${esc(lbl(a))}</button>`).join('');
+          $$('[data-sta]', box).forEach((b) => b.onclick = () => {
+            const a = acts[Number(b.dataset.sta)];
+            $('#fstrava').value = 'https://www.strava.com/activities/' + a.id;
+            const sp = ST_SPORT(a);
+            let i = st.parts.findIndex((p) => p.sport === sp && String(p.minutes).trim() === '');
+            if (i < 0) i = st.parts.findIndex((p) => p.sport === sp);
+            if (i < 0 && st.parts.length === 1 && !String(st.parts[0].minutes).trim()) i = 0;
+            if (i < 0) { st.parts.push(emptyPart()); i = st.parts.length - 1; }
+            const p = st.parts[i];
+            if (!p.sport || p.sport === 'Sonstiges') p.sport = sp;
+            p.minutes = String(Math.round(a.elapsed / 60));
+            if (a.dist) p.km = String(Math.round(a.dist / 10) / 100).replace('.', ',');
+            if (a.hr) p.hr = String(a.hr);
+            renderParts();
+            box.innerHTML = `<div class="faint mt">Übernommen: <b>${esc(a.name)}</b> → ${esc(p.sport)}</div>`;
+            toast('Strava-Aktivität übernommen');
+          });
+        } catch (e) { toast(e.message); sl.disabled = false; sl.textContent = 'Aus Strava laden'; }
       };
       restore();
     }
@@ -1638,7 +1692,7 @@
   // ------------------------------------------------------------ Start
   async function boot() {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-    try { const q = new URLSearchParams(location.search); if (q.get('code')) { store.set('c2code', q.get('code')); history.replaceState(null, '', location.pathname); } } catch (e) {}
+    try { const q = new URLSearchParams(location.search); if (q.get('code')) { store.set(q.get('state') === 'strava' ? 'stcode' : 'c2code', q.get('code')); history.replaceState(null, '', location.pathname); } else if (q.get('state') === 'strava' && q.get('error')) { history.replaceState(null, '', location.pathname); setTimeout(() => toast('Strava-Verbindung abgebrochen'), 800); } } catch (e) {}
     if (!S.auth) return showLogin();
     // Sofort aus dem Cache zeigen, dann aktualisieren
     const cached = store.get('cache_athlete'), cachedC = store.get('cache_coach');
@@ -1648,6 +1702,7 @@
       await loadAll(!!S.user);
       render();
       if (store.get('c2code')) { await c2Finish(); render(); }
+      if (store.get('stcode')) { await stFinish(); render(); }
     } catch (e) {
       if (/PIN|Name/.test(e.message)) { S.user = null; store.del('auth'); S.auth = null; return showLogin(e.message); }
       if (S.user) toast('Offline – zeige gespeicherte Daten'); else showLogin(e.message);
