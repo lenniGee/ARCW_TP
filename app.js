@@ -826,7 +826,7 @@
     return `<div class="card"><div class="row between"><div><b>${esc(l.title || 'Einheit')}</b> <span class="faint">${withTitleDate ? '' : fmtShort(l.date)}${l.planDate && l.planDate !== l.date ? ' · geplant ' + fmtShort(l.planDate) : ''}</span></div>
       <div class="row">${l.alt ? '<span class="chip">Alternativ</span>' : ''}${l.sick ? '<span class="chip warn">Krank</span>' : l.missed ? '<span class="chip bad">Verhindert</span>' : (hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : '') + (l.screenshot ? '<span class="chip good">Screenshot ✓</span>' : (l.type === 'ausdauer' && !hasC2(l) ? '<span class="chip warn">kein Screenshot</span>' : ''))}${canLog(ctx, l.date) ? `<button class="btn small secondary" data-editlog="${esc(l.id)}">Bearbeiten</button>` : ''}</div></div>
       <div class="logline">${esc(logSummary(l))}${l.planMinutes ? ' (geplant ' + l.planMinutes + ' min)' : ''}${l.sport && !pl ? ' · ' + esc(l.sport) : ''}</div>
-      ${lines.length ? `<div class="logline">${esc(lines.join('\n'))}</div>` : ''}${c2Blocks(l)}${files}</div>`;
+      ${lines.length ? `<div class="logline">${esc(lines.join('\n'))}</div>` : ''}${c2Blocks(l)}${files}${l.strava ? `<div class="row mt"><a class="chip strava" href="${esc(l.strava)}" target="_blank" rel="noopener">Strava ↗</a></div>` : ''}</div>`;
   }
 
   function logsHTML(ctx) {
@@ -1348,6 +1348,7 @@
         <label class="upload">${ICON.camera}<span>Foto hinzufügen</span><input type="file" id="ffile" accept="image/*" multiple></label>
         <div class="files" id="fprev"></div></div>`;
       h += `<div class="formsec"><h3>Kommentar</h3><textarea class="in" id="fcomment" placeholder="Wie lief's? Technik, Wetter, Gefühl …">${esc(log ? log.comment : '')}</textarea></div>`;
+      h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen.</div><input class="in" id="fstrava" type="url" inputmode="url" autocomplete="off" placeholder="https://www.strava.com/activities/…" value="${esc(log && log.strava ? log.strava : '')}"></div>`;
       body.innerHTML = h;
 
       // Events
@@ -1566,7 +1567,8 @@
         rpe: st.rpe,
         hints, weights,
         ergo: val('fergo'), split: val('fsplit'),
-        comment: val('fcomment')
+        comment: val('fcomment'),
+        strava: val('fstrava')
       };
       if (isExtra) payload.planMinutes = '';
       if (st.sick || st.missed) {
