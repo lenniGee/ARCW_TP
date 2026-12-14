@@ -94,14 +94,13 @@ function stDisconnect_(user) {
   return stStatus_(user, user.name);
 }
 
-// Aktivitäten eines Tages (für das Protokoll-Formular)
-function stActivities_(user, athleteName, date) {
+// Aktivitäten der letzten BACKDAYS Tage bis heute (für das Protokoll-Formular, wie das Nachtrage-Limit)
+function stActivities_(user, athleteName) {
   var a = resolveAthlete_(user, athleteName);
-  var d = normDate_(date);
-  if (!d) throw new Error('Datum fehlt');
-  var start = Utilities.parseDate(d + ' 00:00', 'Europe/Berlin', 'yyyy-MM-dd HH:mm').getTime() / 1000;
-  var list = stGet_(a.name, '/athlete/activities?after=' + (start - 1) + '&before=' + (start + 86400) + '&per_page=30');
-  return { activities: (list || []).map(stCompact_) };
+  var tz = 'Europe/Berlin';
+  var start = Utilities.parseDate(minLogDate_() + ' 00:00', tz, 'yyyy-MM-dd HH:mm').getTime() / 1000;
+  var list = stGet_(a.name, '/athlete/activities?after=' + (start - 1) + '&per_page=50') || [];
+  return { activities: list.map(stCompact_).sort(function (x, y) { return y.start < x.start ? -1 : y.start > x.start ? 1 : 0; }) };
 }
 
 function stCompact_(x) {

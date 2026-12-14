@@ -130,7 +130,7 @@ function handle_(req) {
       case 'stStatus': res = stStatus_(user, req.athlete); break;
       case 'stConnect': res = stConnect_(user, req.code); break;
       case 'stDisconnect': res = stDisconnect_(user); break;
-      case 'stActivities': res = stActivities_(user, req.athlete, req.date); break;
+      case 'stActivities': res = stActivities_(user, req.athlete); break;
       default: throw new Error('Unbekannte Aktion');
     }
     res.ok = true;
@@ -276,7 +276,8 @@ function readLogs_(filterName) {
       sick: !!data.sick || r[27] === 'Ja',
       missed: !!data.missed || r[28] === 'Ja',
       alt: !!data.alt || r[29] === 'Ja',
-      strava: String(r[30] || '')
+      strava: String(r[30] || '').split('\n')[0],
+      stravaLinks: String(r[30] || '').split('\n').filter(String)
     });
   });
   return out;
@@ -637,9 +638,14 @@ function ergotests_() {
 
 // Strava-Link: nur echte Strava-Adressen übernehmen (Aktivität oder Teilen-Link)
 function stravaLink_(v) {
-  var t = String(v || '').trim();
-  if (!t) return '';
-  var m = t.match(/https?:\/\/(?:www\.)?(?:strava\.com\/activities\/\d+|strava\.app\.link\/[\w-]+)/i);
-  if (!m) throw new Error('Bitte einen Strava-Link einfügen (https://www.strava.com/activities/… oder strava.app.link/…)');
-  return m[0];
+  var list = Array.isArray(v) ? v : String(v || '').split(/\s*\n\s*/);
+  var out = [];
+  list.forEach(function (x) {
+    var t = String(x || '').trim();
+    if (!t) return;
+    var m = t.match(/https?:\/\/(?:www\.)?(?:strava\.com\/activities\/\d+|strava\.app\.link\/[\w-]+)/i);
+    if (!m) throw new Error('Bitte nur Strava-Links einfügen (https://www.strava.com/activities/… oder strava.app.link/…)');
+    if (out.indexOf(m[0]) < 0) out.push(m[0]);
+  });
+  return out.join('\n');
 }
