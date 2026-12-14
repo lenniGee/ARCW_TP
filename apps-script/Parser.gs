@@ -106,7 +106,9 @@ var PARSER = (function () {
   }
 
   function guessSport(title, text) {
-    var t = norm(title) + ' ' + norm(String(text || '').split('\n').filter(function (l) { return /^hauptteil/i.test(l.trim()); }).join(' '));
+    var mainLines = String(text || '').split('\n').filter(function (l) { return /^hauptteil/i.test(l.trim()); });
+    // neues Format ohne Abschnitte: ganzer Ablauf (Zeilen "90' Rudern Z2, ...")
+    var t = norm(title) + ' ' + norm(mainLines.length ? mainLines.join(' ') : String(text || ''));
     var tt = norm(title);
     if (/boot|rudern|kleinboot|langstrecke|rangliste/.test(tt)) return 'Rudern';
     if (/ergo/.test(tt)) return 'Ergo';
@@ -134,6 +136,11 @@ var PARSER = (function () {
   function exercisesFromText(text) {
     var main = splitSections(text).main;
     main = stripLabel(main);
+    if (!main) {
+      // neues Format: Zeile "35' Kraft (...): Kniebeuge 4×5, ..."
+      var kl = String(text || '').split('\n').filter(function (l) { return /^\d+\s*['’]\s*Kraft\b/i.test(l.trim()); })[0];
+      if (kl) main = kl.trim().replace(/^\d+\s*['’]\s*Kraft\b[^:]*:\s*/i, '');
+    }
     if (!main) return [];
     var parts = main.split(/[,;]\s*(?![^()]*\))/);
     var list = [];
