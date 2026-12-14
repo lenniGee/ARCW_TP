@@ -935,7 +935,7 @@
 
     html += `<div class="card"><h2>Rechner</h2><div class="faint" id="cbase"></div>
       <div class="ergoform"><div><label class="f" for="cpct">${ctx.isCoach ? 'Prozent der Test-Watt' : 'Prozent deiner Test-Watt'}</label><input class="in" id="cpct" type="number" inputmode="decimal" min="30" max="130" step="1" value="90"></div></div>
-      <div class="row mt" style="gap:6px;flex-wrap:wrap">${[60, 70, 80, 85, 90, 95, 100, 105].map((p) => `<button class="chip pctchip" data-p="${p}">${p} %</button>`).join('')}</div>
+      <div class="row mt" style="gap:6px;flex-wrap:wrap">${[50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120].map((p) => `<button class="chip pctchip" data-p="${p}">${p} %</button>`).join('')}</div>
       <div class="calcout" id="cout"></div></div>`;
     app.innerHTML = html;
 
@@ -971,12 +971,14 @@
       const pct = Number(String($('#cpct').value).replace(',', '.'));
       $$('.pctchip', app).forEach((c) => c.classList.toggle('zone', Number(c.dataset.p) === pct));
       if (!base) { $('#cbase').textContent = 'Trag zuerst deinen Ergotest ein.'; $('#cout').innerHTML = ''; return; }
-      $('#cbase').textContent = `Basis: ${base.own ? (ctx.isCoach ? 'eingetragener' : 'dein') : 'Trainer-Wert:'} ${base.dist === 1500 ? '1.500' : '2.000'}-m-Test · ${fmtNum(base.watt, 0)} W${base.split ? ' · ' + base.split + ' /500 m' : ''}`;
+      // 1.500-m-Test wird mit 105 % gefahren → erst auf 100 % zurückrechnen, dann den Prozentwert anwenden
+      const ref = base.dist === 1500 ? base.watt / 1.05 : base.watt;
+      $('#cbase').textContent = `Basis: ${base.own ? (ctx.isCoach ? 'eingetragener' : 'dein') : 'Trainer-Wert:'} ${base.dist === 1500 ? '1.500' : '2.000'}-m-Test · ${fmtNum(base.watt, 0)} W${base.split ? ' · ' + base.split + ' /500 m' : ''}${base.dist === 1500 ? ` → 100 % = ${fmtNum(ref, 0)} W (${fmtTime(splitFromWatt(ref))} /500 m), da der 1.500-m-Test als 105 % zählt` : ''}`;
       if (!pct || pct < 30 || pct > 130) { $('#cout').innerHTML = ''; return; }
-      const w = base.watt * pct / 100, sp = splitFromWatt(w), z = zoneOfWatt(ctx, w);
+      const w = ref * pct / 100, sp = splitFromWatt(w), z = zoneOfWatt(ctx, w);
       const zi = z ? Number(String(z).replace(/\D/g, '')) - 1 : -1;
       $('#cout').innerHTML = `<div class="calcbig"><div><div class="l">Watt</div><div class="v">${fmtNum(w, 0)}</div></div><div><div class="l">Split /500 m</div><div class="v">${fmtTime(sp)}</div></div>${z ? `<div><div class="l">Zone</div><div class="v" style="color:${ZONE_COL[zi] || 'inherit'}">${esc(z)}</div></div>` : ''}</div>
-        <div class="faint mt">${pct} % von ${fmtNum(base.watt, 0)} W. Zielbereich ±2 %: ${fmtNum(w * 0.98, 0)}–${fmtNum(w * 1.02, 0)} W (${fmtTime(splitFromWatt(w * 1.02))}–${fmtTime(splitFromWatt(w * 0.98))})</div>`;
+        <div class="faint mt">${pct} % von ${fmtNum(ref, 0)} W. Zielbereich ±2 %: ${fmtNum(w * 0.98, 0)}–${fmtNum(w * 1.02, 0)} W (${fmtTime(splitFromWatt(w * 1.02))}–${fmtTime(splitFromWatt(w * 0.98))})</div>`;
     }
     $('#cpct').oninput = calc;
     $$('.pctchip', app).forEach((c) => c.onclick = () => { $('#cpct').value = c.dataset.p; calc(); });
