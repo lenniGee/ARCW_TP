@@ -112,7 +112,7 @@
     } else {
       S.data = await api('athlete');
       store.set('cache_athlete', S.data);
-      if (!['today', 'plan', 'stats', 'hall'].includes(S.view)) S.view = 'today';
+      if (!['today', 'plan', 'stats', 'zones', 'hall'].includes(S.view)) S.view = 'today';
     }
   }
 
@@ -183,8 +183,9 @@
   // ------------------------------------------------------------ Rahmen
   function renderChrome() {
     const u = S.user;
-    $('#who').innerHTML = `<span>${esc(u.role === 'coach' ? 'Trainer' : firstName(u.name))}</span><button id="lo">Abmelden</button>`;
+    $('#who').innerHTML = `${u.role === 'coach' ? `<button id="prof" class="profbtn" aria-label="Profil">${esc(u.name)}</button>` : `<span>${esc(firstName(u.name))}</span>`}<button id="lo">Abmelden</button>`;
     $('#lo').onclick = logout;
+    if ($('#prof')) $('#prof').onclick = openProfile;
     const tabs = u.role === 'coach'
       ? [['ctoday', 'Heute', ICON.today], ['cplan', 'Plan', ICON.plan], ['team', 'Sportler', ICON.team], ['hall', 'Hall of Fame', ICON.hall]]
       : [['today', 'Heute', ICON.today], ['plan', 'Plan', ICON.plan], ['stats', 'Auswertung', ICON.stats], ['zones', 'Zonen', ICON.zones], ['hall', 'Hall of Fame', ICON.hall]];
@@ -193,6 +194,28 @@
     const activeView = S.view === 'athlete' ? 'team' : S.view;
     tb.innerHTML = tabs.map(([k, l, i]) => `<button data-v="${k}" class="${activeView === k ? 'active' : ''}">${i}<span>${l}</span></button>`).join('');
     $$('button', tb).forEach((b) => b.onclick = () => { S.view = b.dataset.v; if (S.view === 'today' || S.view === 'ctoday') S.date = todayISO(); if (S.view === 'cplan') S.planWeekStart = null; render(); window.scrollTo(0, 0); });
+  }
+
+  function openProfile() {
+    const root = $('#modal-root');
+    const info = (S.coach && S.coach.loginInfo) || null;
+    const ago = (iso) => {
+      const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+      if (m < 2) return 'gerade eben';
+      if (m < 60) return 'vor ' + m + ' Minuten';
+      const h = Math.round(m / 60); if (h < 24) return 'vor ' + h + (h === 1 ? ' Stunde' : ' Stunden');
+      const d = Math.round(h / 24); return 'vor ' + d + (d === 1 ? ' Tag' : ' Tagen');
+    };
+    const fmtTs = (iso) => { const d = new Date(iso); return d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) + ', ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr'; };
+    const rows = info ? info.map((x) => `<div class="card" style="margin:12px 0 0"><div class="faint">Letzter Login von</div><div style="font-size:18px;font-weight:700">${esc(x.name)}</div>
+      <div class="mt">${x.last ? `<b>${esc(fmtTs(x.last))}</b><div class="faint">${esc(ago(x.last))}</div>` : '<span class="faint">Noch kein Login erfasst (Aufzeichnung seit 14.12.2026)</span>'}</div></div>`).join('') : '';
+    root.innerHTML = `<div class="modal-back"><div class="modal" role="dialog" aria-modal="true" aria-label="Profil">
+      <div class="modal-head"><div><h2>${esc(S.user.name)}</h2><div class="faint">Trainer</div></div><button class="iconbtn" id="pclose" aria-label="Schließen">✕</button></div>
+      ${rows}<div class="row mt"><button class="btn secondary" id="pok">Schließen</button></div></div></div>`;
+    document.body.style.overflow = 'hidden';
+    const close = () => { root.innerHTML = ''; document.body.style.overflow = ''; };
+    $('#pclose').onclick = close; $('#pok').onclick = close;
+    $('.modal-back', root).onclick = (e) => { if (e.target.classList.contains('modal-back')) close(); };
   }
 
   function render(state) {
