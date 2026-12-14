@@ -866,13 +866,19 @@
     }
 
     const e = ctx.ergotest;
+    const tm = e && String(e.time || '').match(/^(\d+):(\d{1,2})(?:,(\d))?/);
+    const tp = tm ? [tm[1], tm[2], tm[3] || '0'] : null;
     html += `<div class="card"><h2>Mein Ergotest</h2>
       ${e ? `<div class="faint">Gespeichert: ${e.dist === 1500 ? '1.500' : '2.000'} m in <b>${esc(e.time)}</b> · ${esc(e.split)} /500 m · <b>${fmtNum(e.watt, 0)} W</b>${e.date ? ' · ' + fmtShort(e.date) : ''}</div>` : '<div class="faint">Trag hier dein Ergebnis ein – es bleibt gespeichert und ist die Grundlage für den Rechner.</div>'}
       <div class="row mt" style="gap:8px;flex-wrap:wrap">
         <div class="seg" id="edist"><button data-d="1500" class="${(e ? e.dist : 1500) === 1500 ? 'active' : ''}">1.500 m</button><button data-d="2000" class="${(e ? e.dist : 1500) === 2000 ? 'active' : ''}">2.000 m</button></div>
       </div>
       <div class="ergoform">
-        <div><label class="f" for="etime">Zeit (m:ss,z)</label><input class="in" id="etime" inputmode="decimal" placeholder="z. B. 6:48,8" value="${e ? esc(e.time) : ''}"></div>
+        <div><label class="f" for="emin">Zeit</label><div class="timein">
+          <input class="in" id="emin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="6" aria-label="Minuten" value="${tp ? tp[0] : ''}"><span>:</span>
+          <input class="in" id="esec" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="48" aria-label="Sekunden" value="${tp ? tp[1] : ''}"><span>,</span>
+          <input class="in" id="eten" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" placeholder="8" aria-label="Zehntel" value="${tp ? tp[2] : ''}"></div>
+          <div class="faint" style="font-size:12px;margin-top:3px">Minuten : Sekunden , Zehntel</div></div>
         <div><label class="f" for="edate">Datum</label><input class="in" id="edate" type="date" value="${e && e.date ? esc(e.date) : todayISO()}"></div>
       </div>
       <div class="faint mt" id="eprev"></div>
@@ -886,14 +892,22 @@
 
     let dist = e ? e.dist : 1500;
     $$('#edist button', app).forEach((b) => b.onclick = () => { dist = Number(b.dataset.d); $$('#edist button', app).forEach((x) => x.classList.toggle('active', x === b)); prev(); });
+    const readTime = () => {
+      const mi = $('#emin').value.replace(/\D/g, ''), se = $('#esec').value.replace(/\D/g, ''), te = $('#eten').value.replace(/\D/g, '');
+      if (!mi || !se || Number(se) > 59) return null;
+      return Number(mi) * 60 + Number(se) + (te ? Number(te) / 10 : 0);
+    };
     function prev() {
-      const t = parseTime($('#etime').value);
+      const t = readTime();
       $('#eprev').textContent = t ? `→ Split ${fmtTime(t / (dist / 500))} /500 m · ${fmtNum(wattFromSplit(t / (dist / 500)), 0)} W` : '';
     }
-    $('#etime').oninput = prev; prev();
+    // nach 2 Ziffern automatisch ins nächste Feld springen
+    $('#emin').oninput = prev;
+    $('#esec').oninput = () => { prev(); if ($('#esec').value.replace(/\D/g, '').length >= 2) $('#eten').focus(); };
+    $('#eten').oninput = prev; prev();
     $('#esave').onclick = async () => {
-      const t = parseTime($('#etime').value);
-      if (!t || t < 200 || t > 900) { toast('Bitte Zeit als m:ss,z eingeben, z. B. 6:48,8'); return; }
+      const t = readTime();
+      if (!t || t < 200 || t > 900) { toast('Bitte Minuten, Sekunden und Zehntel eingeben, z. B. 6 : 48 , 8'); return; }
       const btn = $('#esave'); btn.disabled = true; btn.textContent = 'Speichert …';
       try {
         const r = await api('saveErgotest', { test: { dist, time: fmtTime(t), date: $('#edate').value || todayISO() } });
