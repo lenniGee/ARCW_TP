@@ -215,6 +215,15 @@
   function sectionsHTML(sec, fallback) {
     const parts = [['warmup', 'Warm-up'], ['main', 'Hauptteil'], ['cooldown', 'Cool-down'], ['other', '']];
     let html = '';
+    // neues Format ohne Warm-up/Cool-down: jede Zeile "90' Rudern Z2, ..." = ein Bestandteil
+    if (sec && !sec.warmup && !sec.main && !sec.cooldown && sec.other && /^\d+\s*['’]/m.test(sec.other)) {
+      sec.other.split('\n').forEach((line) => {
+        const l = line.trim(); if (!l) return;
+        const m = l.match(/^(\d+)\s*['’]\s*(.*)$/);
+        html += m ? `<div class="lbl">${esc(m[1])} min</div><div class="txt">${esc(m[2])}</div>` : `<div class="lbl"></div><div class="txt"><b>${esc(l)}</b></div>`;
+      });
+      return `<div class="sec">${html}</div>`;
+    }
     parts.forEach(([k, l]) => {
       if (!sec || !sec[k]) return;
       const m = sec[k].match(/^(warm[\s-]?up|hauptteil|cool[\s-]?down)\s*(?:\(([^)]*)\))?\s*:?\s*/i);
@@ -992,6 +1001,18 @@
   function partsFromSections(sec, unitSport) {
     if (!sec) return [];
     const fb = unitSport && unitSport !== 'Kraft' ? (LEGACY_SPORT[unitSport] || unitSport) : 'Sonstiges';
+    // neues Format: jede Zeile beginnt mit Minuten und Sportart ("90' Rudern Z2, darin ...")
+    if (!sec.warmup && !sec.main && !sec.cooldown && sec.other && /^\d+\s*['’]/m.test(sec.other)) {
+      const out = [];
+      sec.other.split('\n').forEach((line) => {
+        const m = line.trim().match(/^(\d+)\s*['’]\s*(.*)$/);
+        if (!m) return;
+        const sp = sportOrNull(m[2].slice(0, 40)) || fb;
+        const ex = out.find((o) => o.sport === sp);
+        if (ex) ex.minutes += Number(m[1]); else out.push({ sport: sp, minutes: Number(m[1]), km: '', hr: '' });
+      });
+      return out;
+    }
     const raw = [];
     ['warmup', 'main', 'cooldown', 'other'].forEach((k) => {
       const t = sec[k];
