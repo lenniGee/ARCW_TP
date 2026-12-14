@@ -1260,6 +1260,8 @@
     };
     const emptyPart = () => ({ sport: '', minutes: '', km: '', hr: '' });
     const clonePart = (p) => ({ sport: p.sport || '', minutes: p.minutes == null ? '' : p.minutes, km: p.km == null ? '' : p.km, hr: p.hr == null ? '' : p.hr, c2: p.c2 || null, st: p.st || null });
+    // Strava nur bei Ausdauer-Bestandteilen außer Ergo (dort Concept2), nie bei Kraft
+    const ST_PART_SPORTS = ['Rudern', 'Ruderbecken', 'Rad', 'Spinning', 'Inliner', 'Laufen', 'Schwimmen', 'Hallensport', 'Sonstiges'];
     const stOK = ctx.isCoach ? !!(ctx.athlete && ctx.athlete.strava) : !!(S.user && S.user.strava);
     if (log && log.parts && log.parts.length) st.parts = log.parts.map(clonePart);
     else if (log && log.type !== 'kraft') st.parts = [clonePart({ sport: log.sport, minutes: log.minutes, km: log.km, hr: log.hr })];
@@ -1376,7 +1378,7 @@
         <label class="upload">${ICON.camera}<span>Foto hinzufügen</span><input type="file" id="ffile" accept="image/*" multiple></label>
         <div class="files" id="fprev"></div></div>`;
       h += `<div class="formsec"><h3>Kommentar</h3><textarea class="in" id="fcomment" placeholder="Wie lief's? Technik, Wetter, Gefühl …">${esc(log ? log.comment : '')}</textarea></div>`;
-      h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen. Ist ein Feld befüllt, erscheint ein weiteres.</div><div id="fstlinks"></div></div>`;
+      if (!isKraft && !altKraft) h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen. Ist ein Feld befüllt, erscheint ein weiteres.</div><div id="fstlinks"></div></div>`;
       body.innerHTML = h;
 
       // Events
@@ -1477,7 +1479,7 @@
         return `<div class="part" data-p="${i}">
           <div class="part-top"><select class="in" data-pf="sport" aria-label="Sportart"><option value="">Sportart wählen …</option>${opts.map((x) => `<option ${x === p.sport ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
           ${/ergo/i.test(p.sport) ? `<button type="button" class="btn small secondary c2btn" data-pc2="${i}" title="Daten aus dem Concept2-Logbook laden">Concept2</button>` : ''}
-          ${stOK ? `<button type="button" class="btn small secondary stpbtn" data-pst="${i}" title="Aktivität aus Strava übernehmen">Strava</button>` : ''}
+          ${stOK && ST_PART_SPORTS.includes(p.sport) ? `<button type="button" class="btn small secondary stpbtn" data-pst="${i}" title="Aktivität aus Strava übernehmen">Strava</button>` : ''}
           <label class="iconbtn pcam" aria-label="Foto zu diesem Bestandteil">${ICON.camera}<input type="file" accept="image/*" multiple data-pcam="${i}"></label>
           <button type="button" class="iconbtn" data-pdel="${i}" aria-label="Bestandteil entfernen">✕</button></div>
           ${(() => { const n = st.files.filter((f) => f.part && f.part === (p.sport || 'Bestandteil ' + (i + 1))).length; return n ? `<div class="pphoto">✓ ${n} Foto${n > 1 ? 's' : ''} zugeordnet</div>` : ''; })()}
