@@ -289,3 +289,4 @@ a.ergdata { display: inline-block; margin: 8px 0 2px; text-decoration: none; }
 .who .profbtn { font-weight: 600; background: rgba(255,255,255,.22); }
 .chip.strava { background: #fde9df; color: #c2410c; text-decoration: none; }
 .stbtn { background: #fc4c02; }
+.stpbtn { color: #c2410c; }

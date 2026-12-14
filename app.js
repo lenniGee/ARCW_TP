@@ -442,7 +442,7 @@
     const c = await stStatus();
     if (!c.configured || !c.allowed) { el.innerHTML = ''; return; }
     el.innerHTML = `<div class="card mt2 stcard"><div class="row between"><b>Strava</b>${c.connected ? '<span class="chip good">verbunden ✓</span>' : '<span class="chip">freigeschaltet</span>'}</div>
-      ${c.connected ? `<div class="faint">${c.stuser ? esc(c.stuser) + ' · ' : ''}seit ${esc(c.since)}. Beim Protokollieren unten auf „Aus Strava laden“ tippen – Link, Minuten, km und Puls werden übernommen.</div>
+      ${c.connected ? `<div class="faint">${c.stuser ? esc(c.stuser) + ' · ' : ''}seit ${esc(c.since)}. Beim Protokollieren im Bestandteil auf „Strava“ tippen – Minuten, km, Puls und Link werden übernommen.</div>
         <div class="row mt"><button class="btn small ghost" id="stoff">Trennen</button></div>`
       : `<div class="faint">Verbinde dein Strava-Konto, dann lassen sich deine Aktivitäten direkt ins Protokoll übernehmen.</div><a class="btn small mt stbtn" href="${esc(c.authUrl)}">Mit Strava verbinden</a>`}</div>`;
     const off = $('#stoff'); if (off) off.onclick = async () => { if (!confirm('Strava-Verbindung trennen?')) return; try { const r = await api('stDisconnect', {}); S.st = r.strava; fillStCard(ctx); } catch (e) { toast(e.message); } };
@@ -1247,7 +1247,6 @@
     const type = log ? log.type : unit ? unit.type : 'ausdauer';
     const st = {
       stLinks: log ? (log.stravaLinks && log.stravaLinks.length ? log.stravaLinks.slice() : (log.strava ? [log.strava] : [])) : [],
-      stFilled: [],
       type: type === 'rest' ? 'ausdauer' : type,
       ersatz: log ? log.ersatz : false,
       sick: log ? !!log.sick : false,
@@ -1260,7 +1259,8 @@
       extraEx: []
     };
     const emptyPart = () => ({ sport: '', minutes: '', km: '', hr: '' });
-    const clonePart = (p) => ({ sport: p.sport || '', minutes: p.minutes == null ? '' : p.minutes, km: p.km == null ? '' : p.km, hr: p.hr == null ? '' : p.hr, c2: p.c2 || null });
+    const clonePart = (p) => ({ sport: p.sport || '', minutes: p.minutes == null ? '' : p.minutes, km: p.km == null ? '' : p.km, hr: p.hr == null ? '' : p.hr, c2: p.c2 || null, st: p.st || null });
+    const stOK = ctx.isCoach ? !!(ctx.athlete && ctx.athlete.strava) : !!(S.user && S.user.strava);
     if (log && log.parts && log.parts.length) st.parts = log.parts.map(clonePart);
     else if (log && log.type !== 'kraft') st.parts = [clonePart({ sport: log.sport, minutes: log.minutes, km: log.km, hr: log.hr })];
     else if (unit && unit.type !== 'kraft' && !st.alt) st.parts = partsFromUnit(unit, false).map(clonePart);
@@ -1376,7 +1376,7 @@
         <label class="upload">${ICON.camera}<span>Foto hinzufügen</span><input type="file" id="ffile" accept="image/*" multiple></label>
         <div class="files" id="fprev"></div></div>`;
       h += `<div class="formsec"><h3>Kommentar</h3><textarea class="in" id="fcomment" placeholder="Wie lief's? Technik, Wetter, Gefühl …">${esc(log ? log.comment : '')}</textarea></div>`;
-      h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen. Ist ein Feld befüllt, erscheint ein weiteres.</div><div id="fstlinks"></div>${(ctx.isCoach ? ctx.athlete.strava : S.user && S.user.strava) && !isKraft ? '<button type="button" class="btn small secondary mt" id="fstrload">Aus Strava laden</button><div id="fstrbox"></div>' : ''}</div>`;
+      h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen. Ist ein Feld befüllt, erscheint ein weiteres.</div><div id="fstlinks"></div></div>`;
       body.innerHTML = h;
 
       // Events
@@ -1414,45 +1414,6 @@
         wl.insertAdjacentHTML('beforeend', `<div class="wrow"><div class="nm">${esc(name)}</div><input class="in" data-w="${i}" data-wname="${esc(name)}" inputmode="decimal" placeholder="kg"></div>`);
       };
       renderLinks();
-      const sl = $('#fstrload');
-      if (sl) sl.onclick = async () => {
-        const box = $('#fstrbox');
-        sl.disabled = true; sl.textContent = 'Lädt …';
-        try {
-          // nur die letzten BACKDAYS Tage (wie beim Nachtragen)
-          const r = await api('stActivities', { athlete: ctx.isCoach ? ctx.athlete.name : undefined });
-          const acts = r.activities || [];
-          sl.disabled = false; sl.textContent = 'Aus Strava laden';
-          if (!acts.length) { box.innerHTML = '<div class="faint mt">Keine Strava-Aktivität in den letzten ' + BACKDAYS + ' Tagen gefunden.</div>'; return; }
-          const url = (a) => 'https://www.strava.com/activities/' + a.id;
-          const used = (a) => st.stLinks.some((l) => String(l).indexOf('/activities/' + a.id) >= 0);
-          const lbl = (a) => `${fmtShort(a.start.slice(0, 10))} ${a.start.slice(11, 16)} · ${a.name} · ${Math.round(a.elapsed / 60)} min${a.dist ? ' · ' + fmtNum(a.dist / 1000, 2) + ' km' : ''}${a.hr ? ' · HF ' + a.hr : ''}`;
-          const drawList = () => {
-            box.innerHTML = `<div class="faint mt">Aktivitäten der letzten ${BACKDAYS} Tage – mehrere nacheinander antippen möglich:</div>` + acts.map((a, k) => `<button type="button" class="btn small secondary block mt" data-sta="${k}" ${used(a) ? 'disabled' : ''}>${used(a) ? '✓ ' : ''}${esc(lbl(a))}</button>`).join('');
-            $$('[data-sta]', box).forEach((b) => b.onclick = () => pick(acts[Number(b.dataset.sta)]));
-          };
-          const pick = (a) => {
-            st.stLinks = st.stLinks.map((l) => String(l).trim()).filter(Boolean).concat([url(a)]);
-            renderLinks();
-            const sp = ST_SPORT(a);
-            const free = (k) => st.stFilled.indexOf(k) < 0;
-            let i = st.parts.findIndex((p, k) => free(k) && p.sport === sp && String(p.minutes).trim() === '');
-            if (i < 0) i = st.parts.findIndex((p, k) => free(k) && p.sport === sp);
-            if (i < 0) i = st.parts.findIndex((p, k) => free(k) && (!p.sport || p.sport === 'Sonstiges') && !String(p.minutes).trim());
-            if (i < 0) { st.parts.push(emptyPart()); i = st.parts.length - 1; }
-            const p = st.parts[i];
-            if (!p.sport || p.sport === 'Sonstiges') p.sport = sp;
-            p.minutes = String(Math.round(a.elapsed / 60));
-            p.km = a.dist ? String(Math.round(a.dist / 10) / 100).replace('.', ',') : p.km;
-            if (a.hr) p.hr = String(a.hr);
-            st.stFilled.push(i);
-            renderParts();
-            drawList();
-            toast('Übernommen: ' + a.name + ' → ' + p.sport);
-          };
-          drawList();
-        } catch (e) { toast(e.message); sl.disabled = false; sl.textContent = 'Aus Strava laden'; }
-      };
       restore();
     }
     // Strava-Links: ein Feld pro Link, sobald eines befüllt ist, erscheint ein weiteres
@@ -1516,6 +1477,7 @@
         return `<div class="part" data-p="${i}">
           <div class="part-top"><select class="in" data-pf="sport" aria-label="Sportart"><option value="">Sportart wählen …</option>${opts.map((x) => `<option ${x === p.sport ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
           ${/ergo/i.test(p.sport) ? `<button type="button" class="btn small secondary c2btn" data-pc2="${i}" title="Daten aus dem Concept2-Logbook laden">Concept2</button>` : ''}
+          ${stOK ? `<button type="button" class="btn small secondary stpbtn" data-pst="${i}" title="Aktivität aus Strava übernehmen">Strava</button>` : ''}
           <label class="iconbtn pcam" aria-label="Foto zu diesem Bestandteil">${ICON.camera}<input type="file" accept="image/*" multiple data-pcam="${i}"></label>
           <button type="button" class="iconbtn" data-pdel="${i}" aria-label="Bestandteil entfernen">✕</button></div>
           ${(() => { const n = st.files.filter((f) => f.part && f.part === (p.sport || 'Bestandteil ' + (i + 1))).length; return n ? `<div class="pphoto">✓ ${n} Foto${n > 1 ? 's' : ''} zugeordnet</div>` : ''; })()}
@@ -1523,6 +1485,7 @@
           <label><span class="pl">km</span><input class="in" data-pf="km" inputmode="decimal" value="${esc(p.km)}"></label>
           <label><span class="pl">Puls Ø</span><input class="in" data-pf="hr" inputmode="numeric" value="${esc(p.hr)}"></label></div>
           <div class="c2pick" data-pick="${i}"></div>
+          ${p.st ? `<div class="c2head mt"><span class="chip strava">Strava ✓</span> <span class="faint">${esc(p.st.name || '')}</span> <button type="button" class="btn small ghost" data-pstx="${i}">entfernen</button></div>` : ''}
           ${p.c2 ? `<div class="c2box"><div class="c2head"><span class="chip c2">Concept2 ✓</span> <span class="faint">${esc(c2Summary(p.c2))}</span> <button type="button" class="btn small ghost" data-pc2x="${i}">entfernen</button></div>${c2Chart(p.c2, Math.min(chartW() - 40, 330))}</div>` : ''}</div>`;
       }).join('') || '<div class="faint">Noch kein Bestandteil.</div>';
       $$('.part', list).forEach((row) => {
@@ -1539,6 +1502,42 @@
       });
       $$('[data-pdel]', list).forEach((b) => b.onclick = () => { const wasK = st.parts.some((q) => q.sport === 'Kraft'); st.parts.splice(Number(b.dataset.pdel), 1); if (st.alt && wasK !== st.parts.some((q) => q.sport === 'Kraft')) { snapshot(); draw(); } else renderParts(); });
       $$('[data-pc2x]', list).forEach((b) => b.onclick = () => { st.parts[Number(b.dataset.pc2x)].c2 = null; renderParts(); });
+      // Strava pro Bestandteil (nur freigeschaltete Sportler): Aktivitäten der letzten BACKDAYS Tage
+      const stUrl = (id) => 'https://www.strava.com/activities/' + id;
+      $$('[data-pstx]', list).forEach((b) => b.onclick = () => {
+        const p = st.parts[Number(b.dataset.pstx)];
+        if (p.st) st.stLinks = st.stLinks.filter((l) => String(l).indexOf('/activities/' + p.st.id) < 0);
+        p.st = null; renderParts(); renderLinks();
+      });
+      $$('[data-pst]', list).forEach((b) => b.onclick = async () => {
+        const i = Number(b.dataset.pst);
+        const box = $(`[data-pick="${i}"]`, list);
+        if (box.innerHTML) { box.innerHTML = ''; return; }
+        if (!st.stActs) {
+          b.disabled = true; b.textContent = 'Lädt …';
+          try { st.stActs = (await api('stActivities', { athlete: ctx.isCoach ? ctx.athlete.name : undefined })).activities || []; }
+          catch (e) { toast(e.message); b.disabled = false; b.textContent = 'Strava'; return; }
+          b.disabled = false; b.textContent = 'Strava';
+        }
+        const acts = st.stActs;
+        if (!acts.length) { box.innerHTML = `<div class="faint mt">Keine Strava-Aktivität in den letzten ${BACKDAYS} Tagen – ${ctx.isCoach ? 'Konto verbunden?' : 'ist dein Konto unter „Heute“ verbunden?'}</div>`; return; }
+        const usedBy = (a) => st.parts.findIndex((q, k) => k !== i && q.st && String(q.st.id) === String(a.id));
+        const lbl = (a) => `${fmtShort(a.start.slice(0, 10))} ${a.start.slice(11, 16)} · ${a.name} · ${Math.round(a.elapsed / 60)} min${a.dist ? ' · ' + fmtNum(a.dist / 1000, 2) + ' km' : ''}${a.hr ? ' · HF ' + a.hr : ''}`;
+        box.innerHTML = `<div class="faint mt">Welche Aktivität gehört zu diesem Bestandteil?</div>` + acts.map((a, k) => { const u = usedBy(a); return `<button type="button" class="btn small secondary block mt" data-sta="${k}" ${u >= 0 ? 'disabled' : ''}>${u >= 0 ? '✓ ' : ''}${esc(lbl(a))}${u >= 0 ? ' (Bestandteil ' + (u + 1) + ')' : ''}</button>`; }).join('');
+        $$('[data-sta]', box).forEach((x) => x.onclick = () => {
+          const a = acts[Number(x.dataset.sta)];
+          const p = st.parts[i];
+          if (p.st) st.stLinks = st.stLinks.filter((l) => String(l).indexOf('/activities/' + p.st.id) < 0);
+          if (!p.sport || p.sport === 'Sonstiges') p.sport = ST_SPORT(a);
+          p.minutes = String(Math.round(a.elapsed / 60));
+          p.km = a.dist ? String(Math.round(a.dist / 10) / 100).replace('.', ',') : p.km;
+          if (a.hr) p.hr = String(a.hr);
+          p.st = { id: a.id, name: a.name };
+          if (!st.stLinks.some((l) => String(l).indexOf('/activities/' + a.id) >= 0)) st.stLinks = st.stLinks.map((l) => String(l).trim()).filter(Boolean).concat([stUrl(a.id)]);
+          renderParts(); renderLinks();
+          toast('Strava übernommen: ' + a.name);
+        });
+      });
       $$('[data-pc2]', list).forEach((b) => b.onclick = async () => {
         const i = Number(b.dataset.pc2);
         if (!ctx.isCoach) { const c = await c2Status(); if (!c.connected) { toast('Bitte zuerst unter „Heute“ Concept2 verbinden'); return; } }
@@ -1633,7 +1632,7 @@
       const weights = $$('[data-w]', body).map((el) => ({ name: el.dataset.wname, kg: el.value.trim() })).filter((w) => w.kg !== '');
       const isK = st.type === 'kraft' && !st.alt;
       const parts = isK ? [] : st.parts.filter((p) => p.sport || String(p.minutes).trim() || String(p.km).trim() || String(p.hr).trim())
-        .map((p) => ({ sport: p.sport || 'Sonstiges', minutes: String(p.minutes).trim(), km: String(p.km).trim(), hr: String(p.hr).trim(), c2: p.c2 || undefined }));
+        .map((p) => ({ sport: p.sport || 'Sonstiges', minutes: String(p.minutes).trim(), km: String(p.km).trim(), hr: String(p.hr).trim(), c2: p.c2 || undefined, st: p.st || undefined }));
       const tot = partsTotal();
       const sportList = [...new Set(parts.map((p) => p.sport))];
       const payload = {
