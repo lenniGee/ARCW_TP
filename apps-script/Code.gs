@@ -330,6 +330,8 @@ function coachData_(user) {
     kraft: kraft,
     zones: typeof c2ZonesFromSheet_ === 'function' ? c2ZonesFromSheet_() : {},
     loginInfo: loginInfo_(user),
+    zoneTables: zoneTables_(access),
+    ergotests: ergotests_(),
     logs: readLogs_(null)
   };
 }
@@ -344,7 +346,17 @@ function hallOfFame_() {
   var monday = Utilities.formatDate(new Date(now.getTime() - (dow - 1) * 86400000), tz, 'yyyy-MM-dd');
   var today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   var map = {};
-  access.forEach(function (a) { map[a.name] = { name: a.name, group: a.group, minutes: 0, week: 0, sessions: 0, weekSessions: 0 }; });
+  var plans = {};
+  access.forEach(function (a) {
+    map[a.name] = { name: a.name, group: a.group, minutes: 0, week: 0, sessions: 0, weekSessions: 0, planned: 0, plannedWeek: 0 };
+    // Soll-Minuten bis heute (für den Balken: Anteil des geplanten Trainings)
+    if (a.plan && !plans[a.plan]) { try { plans[a.plan] = readPlan_(a.plan); } catch (e) { plans[a.plan] = { units: [] }; } }
+    ((plans[a.plan] || {}).units || []).forEach(function (u) {
+      if (u.type === 'rest' || u.optional || u.date < s.startDate || u.date > today) return;
+      map[a.name].planned += u.minutes || 0;
+      if (u.date >= monday) map[a.name].plannedWeek += u.minutes || 0;
+    });
+  });
   logs.forEach(function (l) {
     var m = map[l.athlete];
     if (!m || l.missed || l.date < s.startDate || l.date > today) return;
@@ -531,10 +543,10 @@ function c2Clean_(x) {
 
 // ------------------------------------------------------------ Zonen-Tabelle & Ergotest (Reiter "Zonen")
 var TAB_ERGO = 'Ergotests';
-function zoneTable_(name) {
-  var sh = SpreadsheetApp.getActive().getSheetByName('Zonen');
-  if (!sh) return null;
-  var v = sh.getDataRange().getDisplayValues(), h = v[0];
+function zoneTable_(name, vals) {
+  var v = vals;
+  if (!v) { var sh = SpreadsheetApp.getActive().getSheetByName('Zonen'); if (!sh) return null; v = sh.getDataRange().getDisplayValues(); }
+  var h = v[0];
   var ci = function (n) { return h.indexOf(n); };
   var rows = v.slice(1).filter(function (r) { return r[ci('Athlet')] === name; });
   if (!rows.length) return null;
@@ -595,4 +607,23 @@ function loginInfo_(user) {
   if (!user || user.name !== CHEF) return null;
   var p = PropertiesService.getScriptProperties();
   return LOGIN_WATCH.map(function (n) { return { name: n, last: p.getProperty('lastLogin_' + n) || '' }; });
+}
+
+// Zonen-Tabellen und letzte Ergotests aller Sportler (Trainer-Ansicht)
+function zoneTables_(access) {
+  var out = {};
+  var sh = SpreadsheetApp.getActive().getSheetByName('Zonen');
+  if (!sh) return out;
+  var v = sh.getDataRange().getDisplayValues();
+  access.forEach(function (a) { var z = zoneTable_(a.name, v); if (z) out[a.name] = z; });
+  return out;
+}
+function ergotests_() {
+  var out = {};
+  var sh = SpreadsheetApp.getActive().getSheetByName(TAB_ERGO);
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 7).getDisplayValues().forEach(function (r) {
+    if (r[0]) out[r[0]] = { date: r[1], dist: Number(r[2]), time: r[3], split: r[4], watt: Number(String(r[5]).replace(',', '.')) };
+  });
+  return out;
 }
