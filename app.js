@@ -31,6 +31,7 @@
     stats: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16v-8"/></svg>',
     hall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
     team: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14c2.8 0 5 1.8 5 5"/></svg>',
+    zones: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19a8 8 0 0 1 16 0"/><path d="M12 19l4.5-6.5"/><path d="M3 19h18"/></svg>',
     left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
     right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
     camera: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>'
@@ -93,7 +94,7 @@
       };
     }
     const D = S.data;
-    return { athlete: D.athlete, plan: D.plan, kraft: D.kraft, logs: D.logs, settings: D.settings, zones: D.zones || null, isCoach: false };
+    return { athlete: D.athlete, plan: D.plan, kraft: D.kraft, logs: D.logs, settings: D.settings, zones: D.zones || null, zoneTable: D.zoneTable || null, ergotest: D.ergotest || null, isCoach: false };
   }
 
   function logsForUnit(ctx, unit) { return ctx.logs.filter((l) => l.unitKey === unit.key); }
@@ -186,7 +187,7 @@
     $('#lo').onclick = logout;
     const tabs = u.role === 'coach'
       ? [['ctoday', 'Heute', ICON.today], ['cplan', 'Plan', ICON.plan], ['team', 'Sportler', ICON.team], ['hall', 'Hall of Fame', ICON.hall]]
-      : [['today', 'Heute', ICON.today], ['plan', 'Plan', ICON.plan], ['stats', 'Auswertung', ICON.stats], ['hall', 'Hall of Fame', ICON.hall]];
+      : [['today', 'Heute', ICON.today], ['plan', 'Plan', ICON.plan], ['stats', 'Auswertung', ICON.stats], ['zones', 'Zonen', ICON.zones], ['hall', 'Hall of Fame', ICON.hall]];
     const tb = $('#tabbar');
     tb.hidden = false;
     const activeView = S.view === 'athlete' ? 'team' : S.view;
@@ -203,6 +204,7 @@
       case 'today': return renderToday(app, athleteCtx());
       case 'plan': return renderPlan(app, athleteCtx());
       case 'stats': return renderStats(app, athleteCtx());
+      case 'zones': return renderZones(app, athleteCtx());
       case 'hall': return renderHall(app);
       case 'ctoday': return renderCoachToday(app);
       case 'cplan': return renderCoachPlan(app);
@@ -765,9 +767,11 @@
         ${wk.map(([n, arr]) => { const f = arr[0].kg, l = arr[arr.length - 1].kg, d = l - f; return `<tr><td>${esc(n)}</td><td class="num">${fmtNum(f, 1)} kg</td><td class="num"><b>${fmtNum(l, 1)} kg</b></td><td class="num">${d > 0 ? '+' : ''}${fmtNum(d, 1)}</td><td class="faint">${arr.slice(-6).map((x) => fmtNum(x.kg, 1)).join(' → ')}</td></tr>`; }).join('')}
       </tbody></table></div></div>`;
     }
-    if (st.open.length) {
-      html += `<div class="card"><h2>Noch nicht protokolliert</h2><div class="faint">Geplante Einheiten in der Vergangenheit ohne Eintrag</div>
-        <div class="tablewrap"><table><tbody>${st.open.slice(-15).reverse().map((u) => `<tr><td>${fmtShort(u.date)}</td><td>${esc(u.title)}</td><td class="num">${u.minutes} min</td><td class="num">${canLog(ctx, u.date) ? `<button class="btn small secondary" data-log="${esc(u.key)}">Eintragen</button>` : '<span class="faint">verpasst</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
+    // Sportler: nur Einheiten, die noch eingetragen werden dürfen (letzte BACKDAYS Tage)
+    const openList = ctx.isCoach ? st.open.slice(-15) : st.open.filter((u) => canLog(ctx, u.date));
+    if (openList.length) {
+      html += `<div class="card"><h2>Noch nicht protokolliert</h2><div class="faint">${ctx.isCoach ? 'Geplante Einheiten in der Vergangenheit ohne Eintrag' : 'Einheiten der letzten ' + BACKDAYS + ' Tage ohne Eintrag – bitte nachtragen'}</div>
+        <div class="tablewrap"><table><tbody>${openList.slice().reverse().map((u) => `<tr><td>${fmtShort(u.date)}</td><td>${esc(u.title)}</td><td class="num">${u.minutes} min</td><td class="num">${canLog(ctx, u.date) ? `<button class="btn small secondary" data-log="${esc(u.key)}">Eintragen</button>` : '<span class="faint">verpasst</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
     }
     return html;
   }
@@ -810,6 +814,110 @@
     app.innerHTML = `<h1 style="margin-bottom:12px">Meine Auswertung</h1>${statsHTML(ctx)}<div class="sectiontitle"><h2>Mein Trainingsprotokoll</h2></div>${logsHTML(ctx)}`;
     bindUnitButtons(app, ctx);
     bindTips(app);
+  }
+
+  // ------------------------------------------------------------ Zonen & Ergo-Rechner
+  const ZONE_COL = ['#9cc3f0', '#3f8ee0', '#0d3a7a', '#eda100', '#eb6834', '#b0272a'];
+  // Concept2: Watt = 2,80 / (Sekunden pro Meter)³
+  const wattFromSplit = (sec500) => sec500 > 0 ? 2.8 / Math.pow(sec500 / 500, 3) : null;
+  const splitFromWatt = (w) => w > 0 ? 500 * Math.cbrt(2.8 / w) : null;
+  function parseTime(t) {
+    const m = String(t || '').trim().replace(',', '.').match(/^(?:(\d+):)?(\d{1,2}(?:\.\d+)?)$/);
+    if (!m) return null;
+    const v = (m[1] ? Number(m[1]) * 60 : 0) + Number(m[2]);
+    return v > 0 ? v : null;
+  }
+  function fmtTime(sec, digits) {
+    if (sec == null || !isFinite(sec)) return '–';
+    const d = digits == null ? 1 : digits;
+    let m = Math.floor(sec / 60), r = sec - m * 60;
+    let rs = r.toFixed(d);
+    if (Number(rs) >= 60) { m += 1; rs = (0).toFixed(d); }
+    const [a, b] = rs.split('.');
+    return m + ':' + a.padStart(2, '0') + (b ? ',' + b : '');
+  }
+  function ergoBase(ctx) {
+    const e = ctx.ergotest;
+    if (e && e.watt) return { dist: e.dist, watt: Number(e.watt), split: e.split, time: e.time, date: e.date, own: true };
+    const t = ctx.zoneTable && ctx.zoneTable.test;
+    if (t && t.watt) return { dist: /1[.\s]?500/.test(t.name) ? 1500 : 2000, watt: Number(String(t.watt).replace(',', '.')), split: t.split, date: t.stand, own: false };
+    return null;
+  }
+  function zoneOfWatt(ctx, w) {
+    const rows = (ctx.zoneTable && ctx.zoneTable.rows) || [];
+    let hit = null;
+    rows.forEach((r) => { const lo = r.wattVon === '' ? 0 : Number(r.wattVon), hi = r.wattBis === '' ? Infinity : Number(r.wattBis); if (w >= lo && w < hi) hit = r.zone; });
+    if (!hit && rows.length && w >= Number(rows[rows.length - 1].wattVon || 0)) hit = rows[rows.length - 1].zone;
+    return hit;
+  }
+
+  function renderZones(app, ctx) {
+    const zt = ctx.zoneTable;
+    let html = '<h1 style="margin-bottom:12px">Meine Zonen</h1>';
+    if (zt && zt.rows && zt.rows.length) {
+      html += `<div class="card"><div class="tablewrap"><table class="zt"><thead><tr><th>Zone</th><th class="num">Watt<br><small>SF</small></th><th class="num">Split /500 m<br><small>HF</small></th></tr></thead><tbody>
+        ${zt.rows.map((r, i) => `<tr><td><span class="zdot" style="background:${ZONE_COL[i] || '#999'}"></span><b>${esc(r.zone)}</b><br><small class="faint">${esc(r.bereich)}</small></td>
+          <td class="num"><b>${r.wattVon === '' ? '< ' + esc(r.wattBis) : r.wattBis === '' ? '> ' + esc(r.wattVon) : esc(r.wattVon) + '–' + esc(r.wattBis)}</b><br><small class="faint">SF ${esc(r.sf)}</small></td>
+          <td class="num"><b>${r.splitLangsam ? esc(r.splitLangsam) + '–' : 'ab '}${esc(r.splitSchnell)}</b><br><small class="faint">HF ${esc(r.hf)}</small></td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="faint mt">${zt.test && zt.test.name ? 'Grundlage: ' + esc(zt.test.name) + (zt.test.watt ? ' · ' + esc(zt.test.watt) + ' W' : '') + (zt.test.split ? ' · ' + esc(zt.test.split) + ' /500 m' : '') : ''}${zt.test && zt.test.stand ? ' · Stand ' + esc(zt.test.stand) : ''}${zt.hfmax ? ' · HFmax ' + esc(zt.hfmax) : ''}</div></div>`;
+    } else {
+      html += '<div class="card empty">Für dich sind noch keine Zonen hinterlegt.</div>';
+    }
+
+    const e = ctx.ergotest;
+    html += `<div class="card"><h2>Mein Ergotest</h2>
+      ${e ? `<div class="faint">Gespeichert: ${e.dist === 1500 ? '1.500' : '2.000'} m in <b>${esc(e.time)}</b> · ${esc(e.split)} /500 m · <b>${fmtNum(e.watt, 0)} W</b>${e.date ? ' · ' + fmtShort(e.date) : ''}</div>` : '<div class="faint">Trag hier dein Ergebnis ein – es bleibt gespeichert und ist die Grundlage für den Rechner.</div>'}
+      <div class="row mt" style="gap:8px;flex-wrap:wrap">
+        <div class="seg" id="edist"><button data-d="1500" class="${(e ? e.dist : 1500) === 1500 ? 'active' : ''}">1.500 m</button><button data-d="2000" class="${(e ? e.dist : 1500) === 2000 ? 'active' : ''}">2.000 m</button></div>
+      </div>
+      <div class="ergoform">
+        <div><label class="f" for="etime">Zeit (m:ss,z)</label><input class="in" id="etime" inputmode="decimal" placeholder="z. B. 6:48,8" value="${e ? esc(e.time) : ''}"></div>
+        <div><label class="f" for="edate">Datum</label><input class="in" id="edate" type="date" value="${e && e.date ? esc(e.date) : todayISO()}"></div>
+      </div>
+      <div class="faint mt" id="eprev"></div>
+      <div class="row mt"><button class="btn" id="esave">Speichern</button></div></div>`;
+
+    html += `<div class="card"><h2>Rechner</h2><div class="faint" id="cbase"></div>
+      <div class="ergoform"><div><label class="f" for="cpct">Prozent deiner Test-Watt</label><input class="in" id="cpct" type="number" inputmode="decimal" min="30" max="130" step="1" value="90"></div></div>
+      <div class="row mt" style="gap:6px;flex-wrap:wrap">${[60, 70, 80, 85, 90, 95, 100, 105].map((p) => `<button class="chip pctchip" data-p="${p}">${p} %</button>`).join('')}</div>
+      <div class="calcout" id="cout"></div></div>`;
+    app.innerHTML = html;
+
+    let dist = e ? e.dist : 1500;
+    $$('#edist button', app).forEach((b) => b.onclick = () => { dist = Number(b.dataset.d); $$('#edist button', app).forEach((x) => x.classList.toggle('active', x === b)); prev(); });
+    function prev() {
+      const t = parseTime($('#etime').value);
+      $('#eprev').textContent = t ? `→ Split ${fmtTime(t / (dist / 500))} /500 m · ${fmtNum(wattFromSplit(t / (dist / 500)), 0)} W` : '';
+    }
+    $('#etime').oninput = prev; prev();
+    $('#esave').onclick = async () => {
+      const t = parseTime($('#etime').value);
+      if (!t || t < 200 || t > 900) { toast('Bitte Zeit als m:ss,z eingeben, z. B. 6:48,8'); return; }
+      const btn = $('#esave'); btn.disabled = true; btn.textContent = 'Speichert …';
+      try {
+        const r = await api('saveErgotest', { test: { dist, time: fmtTime(t), date: $('#edate').value || todayISO() } });
+        S.data.ergotest = r.ergotest;
+        toast('Ergotest gespeichert');
+        renderZones(app, athleteCtx());
+      } catch (err) { toast(err.message); btn.disabled = false; btn.textContent = 'Speichern'; }
+    };
+
+    function calc() {
+      const base = ergoBase(ctx);
+      const pct = Number(String($('#cpct').value).replace(',', '.'));
+      $$('.pctchip', app).forEach((c) => c.classList.toggle('zone', Number(c.dataset.p) === pct));
+      if (!base) { $('#cbase').textContent = 'Trag zuerst deinen Ergotest ein.'; $('#cout').innerHTML = ''; return; }
+      $('#cbase').textContent = `Basis: ${base.own ? 'dein' : 'Trainer-Wert:'} ${base.dist === 1500 ? '1.500' : '2.000'}-m-Test · ${fmtNum(base.watt, 0)} W${base.split ? ' · ' + base.split + ' /500 m' : ''}`;
+      if (!pct || pct < 30 || pct > 130) { $('#cout').innerHTML = ''; return; }
+      const w = base.watt * pct / 100, sp = splitFromWatt(w), z = zoneOfWatt(ctx, w);
+      const zi = z ? Number(String(z).replace(/\D/g, '')) - 1 : -1;
+      $('#cout').innerHTML = `<div class="calcbig"><div><div class="l">Watt</div><div class="v">${fmtNum(w, 0)}</div></div><div><div class="l">Split /500 m</div><div class="v">${fmtTime(sp)}</div></div>${z ? `<div><div class="l">Zone</div><div class="v" style="color:${ZONE_COL[zi] || 'inherit'}">${esc(z)}</div></div>` : ''}</div>
+        <div class="faint mt">${pct} % von ${fmtNum(base.watt, 0)} W. Zielbereich ±2 %: ${fmtNum(w * 0.98, 0)}–${fmtNum(w * 1.02, 0)} W (${fmtTime(splitFromWatt(w * 1.02))}–${fmtTime(splitFromWatt(w * 0.98))})</div>`;
+    }
+    $('#cpct').oninput = calc;
+    $$('.pctchip', app).forEach((c) => c.onclick = () => { $('#cpct').value = c.dataset.p; calc(); });
+    calc();
   }
 
   // ------------------------------------------------------------ Hall of Fame
