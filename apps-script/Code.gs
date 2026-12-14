@@ -127,6 +127,10 @@ function handle_(req) {
       case 'c2Disconnect': res = c2Disconnect_(user); break;
       case 'c2Results': res = c2Results_(user, req.athlete, req.date); break;
       case 'saveErgotest': res = saveErgotest_(user, req.test); break;
+      case 'stStatus': res = stStatus_(user, req.athlete); break;
+      case 'stConnect': res = stConnect_(user, req.code); break;
+      case 'stDisconnect': res = stDisconnect_(user); break;
+      case 'stActivities': res = stActivities_(user, req.athlete, req.date); break;
       default: throw new Error('Unbekannte Aktion');
     }
     res.ok = true;
@@ -153,7 +157,8 @@ function readAccess_() {
     if (String(r[6]).trim().toLowerCase() === 'nein') continue;
     out.push({
       name: r[0].trim(), group: r[1].trim(), plan: r[2].trim(), kraft: r[3].trim(),
-      pin: String(r[4]).trim(), role: (r[5] || 'Sportler').trim().toLowerCase() === 'trainer' ? 'coach' : 'athlete'
+      pin: String(r[4]).trim(), role: (r[5] || 'Sportler').trim().toLowerCase() === 'trainer' ? 'coach' : 'athlete',
+      strava: String(r[7] || '').trim().toLowerCase() === 'ja'
     });
   }
   return out;
@@ -178,7 +183,7 @@ function auth_(name, pin) {
 }
 
 function publicUser_(u) {
-  return { name: u.name, group: u.group, role: u.role, plan: u.plan, kraft: u.kraft };
+  return { name: u.name, group: u.group, role: u.role, plan: u.plan, kraft: u.kraft, strava: !!u.strava };
 }
 
 /* ------------------------------------------------------------------ Daten lesen */
