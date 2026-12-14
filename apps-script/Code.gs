@@ -18,7 +18,7 @@ var TAB_SETTINGS = 'App-Einstellungen';
 var LOG_HEADERS = [
   'ID', 'Zeitstempel', 'Sportler', 'Gruppe', 'Plan-Blatt', 'Datum', 'Einheit-Key', 'Einheit', 'Typ',
   'Sportart', 'Ersatz', 'Plan-Minuten', 'Minuten', 'km', 'Puls', 'RPE', 'Vorgaben', 'Vorgaben erfüllt',
-  'Gewichte', 'Ergo-Belastung', 'Split', 'Kommentar', 'Screenshot', 'Screenshot-Links', 'Daten (JSON)', 'Plan-Datum', 'Bestandteile', 'Krank', 'Verhindert', 'Alternativ'
+  'Gewichte', 'Ergo-Belastung', 'Split', 'Kommentar', 'Screenshot', 'Screenshot-Links', 'Daten (JSON)', 'Plan-Datum', 'Bestandteile', 'Krank', 'Verhindert', 'Alternativ', 'Strava-Link'
 ];
 
 var ATHLETES = [
@@ -270,7 +270,8 @@ function readLogs_(filterName) {
       parts: data.parts || [],
       sick: !!data.sick || r[27] === 'Ja',
       missed: !!data.missed || r[28] === 'Ja',
-      alt: !!data.alt || r[29] === 'Ja'
+      alt: !!data.alt || r[29] === 'Ja',
+      strava: String(r[30] || '')
     });
   });
   return out;
@@ -456,7 +457,8 @@ function saveLog_(user, log, files) {
       }).join('\n'),
       log.sick ? 'Ja' : '',
       log.missed ? 'Ja' : '',
-      log.alt ? 'Ja' : ''
+      log.alt ? 'Ja' : '',
+      stravaLink_(log.strava)
     ];
     ensureLogHeader_(sh);
     if (existing) {
@@ -626,4 +628,13 @@ function ergotests_() {
     if (r[0]) out[r[0]] = { date: r[1], dist: Number(r[2]), time: r[3], split: r[4], watt: Number(String(r[5]).replace(',', '.')) };
   });
   return out;
+}
+
+// Strava-Link: nur echte Strava-Adressen übernehmen (Aktivität oder Teilen-Link)
+function stravaLink_(v) {
+  var t = String(v || '').trim();
+  if (!t) return '';
+  var m = t.match(/https?:\/\/(?:www\.)?(?:strava\.com\/activities\/\d+|strava\.app\.link\/[\w-]+)/i);
+  if (!m) throw new Error('Bitte einen Strava-Link einfügen (https://www.strava.com/activities/… oder strava.app.link/…)');
+  return m[0];
 }
