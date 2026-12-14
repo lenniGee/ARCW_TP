@@ -127,7 +127,8 @@ function stravaApiImport_(from, to) {
   var tz = 'Europe/Berlin';
   var a0 = Utilities.parseDate(from + ' 00:00', tz, 'yyyy-MM-dd HH:mm').getTime() / 1000;
   var a1 = Utilities.parseDate(to + ' 23:59', tz, 'yyyy-MM-dd HH:mm').getTime() / 1000 + 60;
-  var rows = [], per = {};
+  var rows = [], per = {}, verl = [];
+  var zones = typeof c2ZonesFromSheet_ === 'function' ? c2ZonesFromSheet_() : {};
   readAccess_().forEach(function (a) {
     if (!stGetTok_(a.name)) return;
     var t = stGetTok_(a.name);
@@ -143,10 +144,66 @@ function stravaApiImport_(from, to) {
         pace: '', hrAvg: c.hr || '', hrMax: c.hrMax || '', cad: c.cad || '', watt: c.watt || '', kcal: x.kilojoules ? Math.round(x.kilojoules) : '',
         sets: '', volume: '', device: x.device_name || '', group: x.athlete_count > 1 ? (x.athlete_count - 1) + ' weitere' : '', photos: x.total_photo_count || 0
       });
+      // Herzfrequenz-Verlauf (und Split bei Rudern) für die große Auswertung
+      if (x.has_heartrate || /Row/.test(c.type)) {
+        try { var v = stVerlauf_(a.name, c, zones[a.name]); if (v) verl.push(v); } catch (e) { /* Verlauf optional */ }
+      }
     });
   });
   if (rows.length) stravaUpsert_(rows);
-  return { activities: rows.length, perAthlete: per };
+  if (verl.length) stVerlaufUpsert_(verl);
+  return { activities: rows.length, verlaeufe: verl.length, perAthlete: per };
+}
+
+/**
+ * Verlauf einer Aktivität im Format des Blatts "Strava-Verläufe":
+ * B = "Sekunden;Puls×40;Split×40;SF×40;"  C = "Puls-Sekunden je Zone (6);Split-Sekunden je Zone (6)"
+ */
+function stVerlauf_(name, c, z) {
+  var j = stGet_(name, '/activities/' + c.id + '/streams?keys=time,heartrate,velocity_smooth,cadence&key_by_type=true');
+  if (!j || !j.time || !j.time.data || !j.time.data.length) return null;
+  var t = j.time.data, hr = j.heartrate ? j.heartrate.data : null, vel = j.velocity_smooth ? j.velocity_smooth.data : null, cad = j.cadence ? j.cadence.data : null;
+  var row = /Row/.test(c.type);
+  var tot = t[t.length - 1] || 1, B = 40;
+  var bins = function (arr, conv) {
+    if (!arr) return '';
+    var out = [];
+    for (var b = 0; b < B; b++) {
+      var t0 = tot * b / B, t1 = tot * (b + 1) / B, sum = 0, n = 0;
+      for (var i = 0; i < t.length; i++) { if (t[i] >= t0 && t[i] < t1) { var v = conv ? conv(arr[i]) : arr[i]; if (v) { sum += v; n++; } } }
+      out.push(n ? Math.round(sum / n) : 0);
+    }
+    return out.join(',');
+  };
+  var split = function (v) { return v > 0.5 ? Math.min(600, 500 / v) : 0; };
+  var zh = [0, 0, 0, 0, 0, 0], zs = [0, 0, 0, 0, 0, 0];
+  for (var i = 1; i < t.length; i++) {
+    var dt = Math.min(10, t[i] - t[i - 1]);
+    if (z && hr && hr[i] > 40) { var k = 0; while (k < 5 && hr[i] >= (z.hr[k] || 999)) k++; zh[k] += dt; }
+    if (z && row && vel && vel[i] > 0.5) { var sp = 500 / vel[i], m = 0; while (m < 5 && sp <= (z.sp[m] || 0)) m++; zs[m] += dt; }
+  }
+  var sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+  return {
+    id: c.id,
+    b: Math.round(tot) + ';' + bins(hr) + ';' + (row ? bins(vel, split) : '') + ';' + bins(cad) + ';',
+    c: (sum(zh) ? zh.map(Math.round).join(',') : '') + ';' + (sum(zs) ? zs.map(Math.round).join(',') : '')
+  };
+}
+
+function stVerlaufUpsert_(list) {
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName('Strava-Verläufe');
+  if (!sh) { sh = ss.insertSheet('Strava-Verläufe'); sh.getRange(1, 1, 1, 3).setValues([['Aktivitäts-ID', 'Verlauf (Sekunden;Puls;Split;SF;-)', 'Zonen (Puls s;Split s)']]).setFontWeight('bold'); }
+  sh.getRange('A:C').setNumberFormat('@');
+  var last = sh.getLastRow(), idx = {};
+  if (last > 1) sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r, i) { idx[String(r[0])] = i + 2; });
+  var add = [];
+  list.forEach(function (v) {
+    var r = idx[String(v.id)];
+    if (r) sh.getRange(r, 1, 1, 3).setValues([[String(v.id), v.b, v.c]]);
+    else add.push([String(v.id), v.b, v.c]);
+  });
+  if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, 3).setValues(add);
 }
 
 function stSportGuess_(c) {

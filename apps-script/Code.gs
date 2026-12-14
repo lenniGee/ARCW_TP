@@ -423,6 +423,7 @@ function saveLog_(user, log, files) {
     var parts = (log.parts || []).filter(function (p) { return p && (p.sport || p.minutes !== '' || p.km !== '' || p.hr !== ''); }).map(function (p) {
       var o = { sport: String(p.sport || 'Sonstiges'), minutes: num_(p.minutes), km: num_(p.km), hr: num_(p.hr) };
       if (p.c2 && p.c2.id) o.c2 = c2Clean_(p.c2);
+      if (p.st && p.st.id) o.st = { id: String(p.st.id), name: String(p.st.name || '').slice(0, 80) };
       return o;
     });
     var weights = (log.weights || []).filter(function (w) { return w && w.name; }).map(function (w) {
