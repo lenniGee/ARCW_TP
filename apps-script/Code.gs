@@ -116,7 +116,7 @@ function handle_(req) {
     var user = auth_(req.name, req.pin);
     var res;
     switch (action) {
-      case 'login': res = { user: publicUser_(user) }; break;
+      case 'login': touchLogin_(user); res = { user: publicUser_(user) }; break;
       case 'athlete': res = athleteData_(user, req.athlete); break;
       case 'coach': res = coachData_(user); break;
       case 'hall': res = { hall: hallOfFame_() }; break;
@@ -329,6 +329,7 @@ function coachData_(user) {
     plans: plans,
     kraft: kraft,
     zones: typeof c2ZonesFromSheet_ === 'function' ? c2ZonesFromSheet_() : {},
+    loginInfo: loginInfo_(user),
     logs: readLogs_(null)
   };
 }
@@ -582,4 +583,16 @@ function saveErgotest_(user, test) {
     sh.getRange(r, 1, 1, 7).setNumberFormat('@').setValues([[a.name, date, String(dist), c2Fmt_(t), c2Fmt_(sp), String(Math.round(w * 10) / 10).replace('.', ','), Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm')]]);
   } finally { lock.releaseLock(); }
   return { ergotest: latestErgotest_(a.name) };
+}
+
+// ------------------------------------------------------------ Letzter Login (nur für den Chef sichtbar)
+var CHEF = 'Lenni';
+var LOGIN_WATCH = ['Hannes'];
+function touchLogin_(user) {
+  try { PropertiesService.getScriptProperties().setProperty('lastLogin_' + user.name, new Date().toISOString()); } catch (e) { /* nicht kritisch */ }
+}
+function loginInfo_(user) {
+  if (!user || user.name !== CHEF) return null;
+  var p = PropertiesService.getScriptProperties();
+  return LOGIN_WATCH.map(function (n) { return { name: n, last: p.getProperty('lastLogin_' + n) || '' }; });
 }
