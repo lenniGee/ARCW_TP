@@ -850,7 +850,7 @@
     return `<div class="card"><div class="row between"><div><b>${esc(l.title || 'Einheit')}</b> <span class="faint">${withTitleDate ? '' : fmtShort(l.date)}${l.planDate && l.planDate !== l.date ? ' · geplant ' + fmtShort(l.planDate) : ''}</span></div>
       <div class="row">${l.alt ? '<span class="chip">Alternativ</span>' : ''}${l.sick ? '<span class="chip warn">Krank</span>' : l.missed ? '<span class="chip bad">Verhindert</span>' : (hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : '') + (l.screenshot ? '<span class="chip good">Screenshot ✓</span>' : (l.type === 'ausdauer' && !hasC2(l) ? '<span class="chip warn">kein Screenshot</span>' : ''))}${canLog(ctx, l.date) ? `<button class="btn small secondary" data-editlog="${esc(l.id)}">Bearbeiten</button>` : ''}</div></div>
       <div class="logline">${esc(logSummary(l))}${l.planMinutes ? ' (geplant ' + l.planMinutes + ' min)' : ''}${l.sport && !pl ? ' · ' + esc(l.sport) : ''}</div>
-      ${lines.length ? `<div class="logline">${esc(lines.join('\n'))}</div>` : ''}${c2Blocks(l)}${files}${l.strava ? `<div class="row mt"><a class="chip strava" href="${esc(l.strava)}" target="_blank" rel="noopener">Strava ↗</a></div>` : ''}</div>`;
+      ${lines.length ? `<div class="logline">${esc(lines.join('\n'))}</div>` : ''}${c2Blocks(l)}${files}${(l.stravaLinks && l.stravaLinks.length) || l.strava ? `<div class="row mt">${(l.stravaLinks && l.stravaLinks.length ? l.stravaLinks : [l.strava]).map((u, i, all) => `<a class="chip strava" href="${esc(u)}" target="_blank" rel="noopener">Strava${all.length > 1 ? ' ' + (i + 1) : ''} ↗</a>`).join('')}</div>` : ''}</div>`;
   }
 
   function logsHTML(ctx) {
@@ -1244,6 +1244,8 @@
     const d = log ? log.date : unit ? (unit.date > todayISO() ? todayISO() : unit.date) : date;
     const type = log ? log.type : unit ? unit.type : 'ausdauer';
     const st = {
+      stLinks: log ? (log.stravaLinks && log.stravaLinks.length ? log.stravaLinks.slice() : (log.strava ? [log.strava] : [])) : [],
+      stFilled: [],
       type: type === 'rest' ? 'ausdauer' : type,
       ersatz: log ? log.ersatz : false,
       sick: log ? !!log.sick : false,
@@ -1372,7 +1374,7 @@
         <label class="upload">${ICON.camera}<span>Foto hinzufügen</span><input type="file" id="ffile" accept="image/*" multiple></label>
         <div class="files" id="fprev"></div></div>`;
       h += `<div class="formsec"><h3>Kommentar</h3><textarea class="in" id="fcomment" placeholder="Wie lief's? Technik, Wetter, Gefühl …">${esc(log ? log.comment : '')}</textarea></div>`;
-      h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen.</div><input class="in" id="fstrava" type="url" inputmode="url" autocomplete="off" placeholder="https://www.strava.com/activities/…" value="${esc(log && log.strava ? log.strava : '')}">${(ctx.isCoach ? ctx.athlete.strava : S.user && S.user.strava) && !isKraft ? '<button type="button" class="btn small secondary mt" id="fstrload">Aus Strava laden</button><div id="fstrbox"></div>' : ''}</div>`;
+      h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen. Ist ein Feld befüllt, erscheint ein weiteres.</div><div id="fstlinks"></div>${(ctx.isCoach ? ctx.athlete.strava : S.user && S.user.strava) && !isKraft ? '<button type="button" class="btn small secondary mt" id="fstrload">Aus Strava laden</button><div id="fstrbox"></div>' : ''}</div>`;
       body.innerHTML = h;
 
       // Events
@@ -1409,37 +1411,67 @@
         st.extraEx.push(name);
         wl.insertAdjacentHTML('beforeend', `<div class="wrow"><div class="nm">${esc(name)}</div><input class="in" data-w="${i}" data-wname="${esc(name)}" inputmode="decimal" placeholder="kg"></div>`);
       };
+      renderLinks();
       const sl = $('#fstrload');
       if (sl) sl.onclick = async () => {
         const box = $('#fstrbox');
         sl.disabled = true; sl.textContent = 'Lädt …';
         try {
-          const r = await api('stActivities', { athlete: ctx.isCoach ? ctx.athlete.name : undefined, date: snapDate() });
+          // nur die letzten BACKDAYS Tage (wie beim Nachtragen)
+          const r = await api('stActivities', { athlete: ctx.isCoach ? ctx.athlete.name : undefined });
           const acts = r.activities || [];
           sl.disabled = false; sl.textContent = 'Aus Strava laden';
-          if (!acts.length) { box.innerHTML = '<div class="faint mt">Keine Strava-Aktivität an diesem Tag gefunden.</div>'; return; }
-          const lbl = (a) => `${a.start.slice(11, 16)} · ${a.name} · ${Math.round(a.elapsed / 60)} min${a.dist ? ' · ' + fmtNum(a.dist / 1000, 2) + ' km' : ''}${a.hr ? ' · HF ' + a.hr : ''}`;
-          box.innerHTML = '<div class="faint mt">Welche Aktivität?</div>' + acts.map((a, k) => `<button type="button" class="btn small secondary block mt" data-sta="${k}">${esc(lbl(a))}</button>`).join('');
-          $$('[data-sta]', box).forEach((b) => b.onclick = () => {
-            const a = acts[Number(b.dataset.sta)];
-            $('#fstrava').value = 'https://www.strava.com/activities/' + a.id;
+          if (!acts.length) { box.innerHTML = '<div class="faint mt">Keine Strava-Aktivität in den letzten ' + BACKDAYS + ' Tagen gefunden.</div>'; return; }
+          const url = (a) => 'https://www.strava.com/activities/' + a.id;
+          const used = (a) => st.stLinks.some((l) => String(l).indexOf('/activities/' + a.id) >= 0);
+          const lbl = (a) => `${fmtShort(a.start.slice(0, 10))} ${a.start.slice(11, 16)} · ${a.name} · ${Math.round(a.elapsed / 60)} min${a.dist ? ' · ' + fmtNum(a.dist / 1000, 2) + ' km' : ''}${a.hr ? ' · HF ' + a.hr : ''}`;
+          const drawList = () => {
+            box.innerHTML = `<div class="faint mt">Aktivitäten der letzten ${BACKDAYS} Tage – mehrere nacheinander antippen möglich:</div>` + acts.map((a, k) => `<button type="button" class="btn small secondary block mt" data-sta="${k}" ${used(a) ? 'disabled' : ''}>${used(a) ? '✓ ' : ''}${esc(lbl(a))}</button>`).join('');
+            $$('[data-sta]', box).forEach((b) => b.onclick = () => pick(acts[Number(b.dataset.sta)]));
+          };
+          const pick = (a) => {
+            st.stLinks = st.stLinks.map((l) => String(l).trim()).filter(Boolean).concat([url(a)]);
+            renderLinks();
             const sp = ST_SPORT(a);
-            let i = st.parts.findIndex((p) => p.sport === sp && String(p.minutes).trim() === '');
-            if (i < 0) i = st.parts.findIndex((p) => p.sport === sp);
-            if (i < 0 && st.parts.length === 1 && !String(st.parts[0].minutes).trim()) i = 0;
+            const free = (k) => st.stFilled.indexOf(k) < 0;
+            let i = st.parts.findIndex((p, k) => free(k) && p.sport === sp && String(p.minutes).trim() === '');
+            if (i < 0) i = st.parts.findIndex((p, k) => free(k) && p.sport === sp);
+            if (i < 0) i = st.parts.findIndex((p, k) => free(k) && (!p.sport || p.sport === 'Sonstiges') && !String(p.minutes).trim());
             if (i < 0) { st.parts.push(emptyPart()); i = st.parts.length - 1; }
             const p = st.parts[i];
             if (!p.sport || p.sport === 'Sonstiges') p.sport = sp;
             p.minutes = String(Math.round(a.elapsed / 60));
-            if (a.dist) p.km = String(Math.round(a.dist / 10) / 100).replace('.', ',');
+            p.km = a.dist ? String(Math.round(a.dist / 10) / 100).replace('.', ',') : p.km;
             if (a.hr) p.hr = String(a.hr);
+            st.stFilled.push(i);
             renderParts();
-            box.innerHTML = `<div class="faint mt">Übernommen: <b>${esc(a.name)}</b> → ${esc(p.sport)}</div>`;
-            toast('Strava-Aktivität übernommen');
-          });
+            drawList();
+            toast('Übernommen: ' + a.name + ' → ' + p.sport);
+          };
+          drawList();
         } catch (e) { toast(e.message); sl.disabled = false; sl.textContent = 'Aus Strava laden'; }
       };
       restore();
+    }
+    // Strava-Links: ein Feld pro Link, sobald eines befüllt ist, erscheint ein weiteres
+    function renderLinks() {
+      const el = $('#fstlinks');
+      if (!el) return;
+      const arr = st.stLinks.map((l) => String(l)).filter((l) => l.trim());
+      arr.push('');
+      st.stLinks = arr;
+      const field = (l, i) => `<input class="in stlink${i ? ' mt' : ''}" data-sl="${i}" type="url" inputmode="url" autocomplete="off" aria-label="Strava-Link ${i + 1}" placeholder="${i ? 'Weiterer Strava-Link (optional)' : 'https://www.strava.com/activities/…'}" value="${esc(l)}">`;
+      el.innerHTML = arr.map(field).join('');
+      const onIn = (ev) => {
+        const inp = ev.target, i = Number(inp.dataset.sl);
+        st.stLinks[i] = inp.value;
+        if (i === st.stLinks.length - 1 && inp.value.trim()) {
+          st.stLinks.push('');
+          el.insertAdjacentHTML('beforeend', field('', i + 1));
+          $(`[data-sl="${i + 1}"]`, el).oninput = onIn;
+        }
+      };
+      $$('[data-sl]', el).forEach((inp) => inp.oninput = onIn);
     }
     async function addFiles(input, part) {
       const files = Array.from(input.files || []);
@@ -1622,7 +1654,7 @@
         hints, weights,
         ergo: val('fergo'), split: val('fsplit'),
         comment: val('fcomment'),
-        strava: val('fstrava')
+        strava: st.stLinks.map((l) => String(l).trim()).filter(Boolean)
       };
       if (isExtra) payload.planMinutes = '';
       if (st.sick || st.missed) {
