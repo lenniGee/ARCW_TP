@@ -126,6 +126,7 @@ function handle_(req) {
       case 'c2Connect': res = c2Connect_(user, req.code); break;
       case 'c2Disconnect': res = c2Disconnect_(user); break;
       case 'c2Results': res = c2Results_(user, req.athlete, req.date); break;
+      case 'saveErgotest': res = saveErgotest_(user, req.test); break;
       default: throw new Error('Unbekannte Aktion');
     }
     res.ok = true;
@@ -307,6 +308,8 @@ function athleteData_(user, athleteName) {
     plan: plan,
     kraft: kraft,
     zones: typeof c2ZonesFromSheet_ === 'function' ? (c2ZonesFromSheet_()[a.name] || null) : null,
+    zoneTable: zoneTable_(a.name),
+    ergotest: latestErgotest_(a.name),
     logs: logs
   };
 }
@@ -523,4 +526,60 @@ function c2Clean_(x) {
   var arr = function (a, k) { return (a || []).slice(0, k || 60).map(n); };
   return { id: String(x.id), date: String(x.date || ''), type: String(x.type || ''), wt: String(x.wt || ''), dist: n(x.dist), time: n(x.time), rest: n(x.rest), restDist: n(x.restDist), split: n(x.split), watt: n(x.watt), spm: n(x.spm), hr: n(x.hr),
     isInterval: !!x.isInterval, iv: (x.iv || []).slice(0, 40).map(function (s) { return (s || []).slice(0, 6).map(n); }), pc: arr(x.pc), hc: arr(x.hc) };
+}
+
+// ------------------------------------------------------------ Zonen-Tabelle & Ergotest (Reiter "Zonen")
+var TAB_ERGO = 'Ergotests';
+function zoneTable_(name) {
+  var sh = SpreadsheetApp.getActive().getSheetByName('Zonen');
+  if (!sh) return null;
+  var v = sh.getDataRange().getDisplayValues(), h = v[0];
+  var ci = function (n) { return h.indexOf(n); };
+  var rows = v.slice(1).filter(function (r) { return r[ci('Athlet')] === name; });
+  if (!rows.length) return null;
+  var r0 = rows[0];
+  return {
+    rows: rows.map(function (r) {
+      return { zone: r[ci('Zone')], bereich: r[ci('Bereich')], wattVon: r[ci('Watt von')], wattBis: r[ci('Watt bis')],
+        splitLangsam: r[ci('Split /500 m langsam')], splitSchnell: r[ci('Split /500 m schnell')], sf: r[ci('SF')], hf: r[ci('HF (bpm)')] };
+    }),
+    test: { name: r0[ci('Test')], watt: r0[ci('Test-Watt')], split: r0[ci('Test-Split')], stand: r0[ci('Stand')] },
+    hfmax: r0[ci('HFmax')]
+  };
+}
+function ergoSheet_() {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(TAB_ERGO);
+  if (!sh) {
+    sh = ss.insertSheet(TAB_ERGO);
+    sh.getRange('A:G').setNumberFormat('@');
+    sh.getRange(1, 1, 1, 7).setValues([['Athlet', 'Testdatum', 'Distanz (m)', 'Zeit', 'Split /500 m', 'Watt', 'Eingetragen am']]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function latestErgotest_(name) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(TAB_ERGO);
+  if (!sh || sh.getLastRow() < 2) return null;
+  var best = null;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 7).getDisplayValues().forEach(function (r) { if (r[0] === name) best = r; });
+  if (!best) return null;
+  return { date: best[1], dist: Number(best[2]), time: best[3], split: best[4], watt: Number(String(best[5]).replace(',', '.')) };
+}
+function saveErgotest_(user, test) {
+  test = test || {};
+  var a = resolveAthlete_(user, test.athlete);
+  var dist = Number(test.dist);
+  if (dist !== 1500 && dist !== 2000) throw new Error('Distanz muss 1.500 oder 2.000 m sein');
+  var t = c2Sec_(test.time);
+  if (!t || t < 200 || t > 900) throw new Error('Zeit ungültig – bitte als m:ss,z eingeben');
+  var sp = t / (dist / 500), w = 2.8 / Math.pow(sp / 500, 3);
+  var tz = 'Europe/Berlin';
+  var date = /^\d{4}-\d{2}-\d{2}$/.test(String(test.date || '')) ? test.date : Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var sh = ergoSheet_();
+    var r = sh.getLastRow() + 1;
+    sh.getRange(r, 1, 1, 7).setNumberFormat('@').setValues([[a.name, date, String(dist), c2Fmt_(t), c2Fmt_(sp), String(Math.round(w * 10) / 10).replace('.', ','), Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm')]]);
+  } finally { lock.releaseLock(); }
+  return { ergotest: latestErgotest_(a.name) };
 }
