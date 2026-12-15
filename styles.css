@@ -303,3 +303,11 @@ a.ergdata { display: inline-block; margin: 8px 0 2px; text-decoration: none; }
 .pickcard.used .ring { background: var(--accent); }
 .kpimini { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .kpimini .chip { font-size: 11px; padding: 1px 7px; }
+.kpitop { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; margin-bottom: 10px; }
+.kpistack { display: grid; grid-template-rows: 1fr 1fr; gap: 10px; }
+.meter.segbar { display: flex; border-radius: 3px; }
+.meter.segbar i { border-radius: 0; flex: none; }
+.meter .m-done { background: var(--accent-bright); }
+.meter .m-sick { background: var(--warn); }
+.meter .m-missed { background: var(--bad); }
+.meter .m-open { background: var(--ink-3); opacity: .45; }

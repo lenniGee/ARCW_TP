@@ -801,12 +801,17 @@
   function statsHTML(ctx) {
     const st = computeStats(ctx);
     let html = '';
-    html += `<div class="kpis">
-      <div class="kpi"><div class="l">Trainingsminuten erreicht</div><div class="v">${pctTxt(st.pct)}</div><div class="s">${fmtMin(st.doneMin)} von ${fmtMin(st.plannedMin)}</div><div class="meter"><i style="width:${Math.min(100, (st.pct || 0) * 100)}%"></i></div>
+    // Balken: erreicht (grün) · krank (orange) · verhindert (rot) · kein Eintrag (grau)
+    const seg = (() => { let left = 100; return [['done', st.pct || 0], ['sick', st.sickPct], ['missed', st.missedPct], ['open', st.openPct]].map(([k, v]) => { const w = Math.max(0, Math.min(left, (v || 0) * 100)); left -= w; return w ? `<i class="m-${k}" style="width:${w}%"></i>` : ''; }).join(''); })();
+    html += `<div class="kpitop">
+      <div class="kpi kpimain"><div class="l">Trainingsminuten erreicht</div><div class="v">${pctTxt(st.pct)}</div><div class="s">${fmtMin(st.doneMin)} von ${fmtMin(st.plannedMin)}</div><div class="meter segbar">${seg}</div>
         <div class="kpimini"><span class="chip warn" title="Anteil der geplanten Minuten, die krank gemeldet wurden">Krank ${Math.round(st.sickPct * 100)} %</span><span class="chip bad" title="Anteil der geplanten Minuten, die als verhindert eingetragen wurden">Verhindert ${Math.round(st.missedPct * 100)} %</span><span class="chip" title="Anteil der geplanten Minuten vergangener Tage ohne Eintrag">kein Eintrag ${Math.round(st.openPct * 100)} %</span></div></div>
-      <div class="kpi"><div class="l">Diese Woche</div><div class="v">${fmtMin(st.thisWeekDone)}</div><div class="s">von ${fmtMin(st.thisWeekPlanned)} bis heute geplant</div></div>
+      <div class="kpistack">
+        <div class="kpi"><div class="l">Diese Woche</div><div class="v">${fmtMin(st.thisWeekDone)}</div><div class="s">von ${fmtMin(st.thisWeekPlanned)} bis heute geplant</div></div>
+        <div class="kpi"><div class="l">Ø RPE</div><div class="v">${st.rpeAvg ? fmtNum(st.rpeAvg, 1) : '–'}</div><div class="s">letzte 7 Tage: ${st.rpe7 ? fmtNum(st.rpe7, 1) : '–'}</div></div>
+      </div></div>
+    <div class="kpis">
       <div class="kpi"><div class="l">Einheiten protokolliert</div><div class="v">${st.dueLogged}/${st.due}</div><div class="s">${[st.open.length ? st.open.length + ' offen' : '', st.missed ? st.missed + ' verhindert' : ''].filter(Boolean).join(' · ') || 'alles eingetragen'}</div></div>
-      <div class="kpi"><div class="l">Ø RPE</div><div class="v">${st.rpeAvg ? fmtNum(st.rpeAvg, 1) : '–'}</div><div class="s">letzte 7 Tage: ${st.rpe7 ? fmtNum(st.rpe7, 1) : '–'}</div></div>
       <div class="kpi"><div class="l">Vorgaben umgesetzt</div><div class="v">${st.hintsTotal ? st.hintsDone + '/' + st.hintsTotal : '–'}</div><div class="s">Intervalle & Tests</div></div>
       <div class="kpi"><div class="l">Serie</div><div class="v">${st.streak} ${st.streak === 1 ? 'Tag' : 'Tage'}</div><div class="s">alles erledigt in Folge · Rekord ${st.bestStreak}</div></div>
       ${ctx.isCoach ? `<div class="kpi"><div class="l">Screenshots</div><div class="v">${st.ausd ? st.shots + '/' + st.ausd : '–'}</div><div class="s">bei Ausdauer-Einheiten</div></div>` : ''}
