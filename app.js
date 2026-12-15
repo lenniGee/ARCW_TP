@@ -865,6 +865,11 @@
     bindTips(app);
   }
 
+  // Auswählbare Kachel mit Ring (Strava-/Concept2-Auswahl)
+  function pickCard(attr, title, meta, used) {
+    return `<button type="button" class="pickcard${used ? ' used' : ''}" ${attr} ${used ? 'disabled' : ''}><span class="ring">${used ? '✓' : ''}</span><span class="pc-txt"><b>${esc(title)}</b><small>${esc(meta)}</small></span></button>`;
+  }
+
   // ------------------------------------------------------------ Zonen & Ergo-Rechner
   const ZONE_COL = ['#9cc3f0', '#3f8ee0', '#0d3a7a', '#eda100', '#eb6834', '#b0272a'];
   // Concept2: Watt = 2,80 / (Sekunden pro Meter)³
@@ -1525,8 +1530,8 @@
         const acts = st.stActs;
         if (!acts.length) { box.innerHTML = `<div class="faint mt">Keine Strava-Aktivität in den letzten ${BACKDAYS} Tagen – ${ctx.isCoach ? 'Konto verbunden?' : 'ist dein Konto unter „Heute“ verbunden?'}</div>`; return; }
         const usedBy = (a) => st.parts.findIndex((q, k) => k !== i && q.st && String(q.st.id) === String(a.id));
-        const lbl = (a) => `${fmtShort(a.start.slice(0, 10))} ${a.start.slice(11, 16)} · ${a.name} · ${Math.round(a.elapsed / 60)} min${a.dist ? ' · ' + fmtNum(a.dist / 1000, 2) + ' km' : ''}${a.hr ? ' · HF ' + a.hr : ''}`;
-        box.innerHTML = `<div class="faint mt">Welche Aktivität gehört zu diesem Bestandteil?</div>` + acts.map((a, k) => { const u = usedBy(a); return `<button type="button" class="btn small secondary block mt" data-sta="${k}" ${u >= 0 ? 'disabled' : ''}>${u >= 0 ? '✓ ' : ''}${esc(lbl(a))}${u >= 0 ? ' (Bestandteil ' + (u + 1) + ')' : ''}</button>`; }).join('');
+        const meta = (a) => `${fmtShort(a.start.slice(0, 10))} · ${a.start.slice(11, 16)} Uhr · ${Math.round(a.elapsed / 60)} min${a.dist ? ' · ' + fmtNum(a.dist / 1000, 2) + ' km' : ''}${a.hr ? ' · HF ' + a.hr : ''}`;
+        box.innerHTML = `<div class="faint mt">Welche Aktivität gehört zu diesem Bestandteil?</div>` + acts.map((a, k) => { const u = usedBy(a); return pickCard(`data-sta="${k}"`, a.name || 'Aktivität', meta(a) + (u >= 0 ? ' · bereits bei Bestandteil ' + (u + 1) : ''), u >= 0); }).join('');
         $$('[data-sta]', box).forEach((x) => x.onclick = () => {
           const a = acts[Number(x.dataset.sta)];
           const p = st.parts[i];
@@ -1589,7 +1594,7 @@
           if (!others.length) { toast('Workout von ' + tm(pick) + ' übernommen' + (all.length > 1 ? ' (die anderen sind schon eingetragen)' : '')); return; }
           toast('Workout von ' + tm(pick) + ' übernommen');
           box2.innerHTML = `<div class="faint">Übernommen: <b>${esc(tm(pick))}</b> (nach Uhrzeit passend zur Position). Anderes Workout?</div>`
-            + others.map((w) => `<button type="button" class="btn small secondary block mt" data-w2="${esc(String(w.id))}">${esc(tm(w))} · ${esc(c2Summary(w))}</button>`).join('')
+            + others.map((w) => pickCard(`data-w2="${esc(String(w.id))}"`, tm(w) + ' Uhr', c2Summary(w), false)).join('')
             + `<button type="button" class="btn small block mt" data-wall="1">Alle ${free.length} Workouts der Reihe nach verteilen${openErgo ? '' : ' (je ein Bestandteil)'}</button>`;
           $$('[data-w2]', box2).forEach((x) => x.onclick = () => apply(free.find((w) => String(w.id) === x.dataset.w2)));
           $('[data-wall]', box2).onclick = fillAll;
