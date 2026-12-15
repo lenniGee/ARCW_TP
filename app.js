@@ -650,6 +650,12 @@
     const open = due.filter((u) => u.date < today && !logged.has(u.key) && !missedKeys.has(u.key));
     const missed = due.filter((u) => missedKeys.has(u.key)).length;
     const dueLogged = due.filter((u) => logged.has(u.key)).length;
+    // Anteile am Minuten-Soll: krank gemeldet, verhindert, ohne Eintrag (vergangene Tage)
+    const sickKeys = new Set(logs.filter((l) => l.sick).map((l) => l.unitKey));
+    const minOf = (arr) => arr.reduce((s, u) => s + (u.minutes || 0), 0);
+    const sickMin = minOf(due.filter((u) => sickKeys.has(u.key)));
+    const missedMin = minOf(due.filter((u) => missedKeys.has(u.key)));
+    const openMin = minOf(open);
     // Serie: Trainingstage in Folge, an denen alle geplanten Einheiten erledigt wurden (Ruhetage zählen nicht, heute erst wenn erledigt)
     const byDay = {};
     units.filter((u) => !u.optional && u.date <= today).forEach((u) => { (byDay[u.date] = byDay[u.date] || []).push(u); });
@@ -698,6 +704,7 @@
       rpe7: last7.length ? last7.reduce((s, l) => s + l.rpe, 0) / last7.length : null,
       shots, ausd: ausd.length, hintsTotal, hintsDone, weeks, sports, weights, logs,
       streak, bestStreak, sickDays, missed,
+      sickPct: plannedMin ? sickMin / plannedMin : 0, missedPct: plannedMin ? missedMin / plannedMin : 0, openPct: plannedMin ? openMin / plannedMin : 0,
       thisWeekPlanned, thisWeekDone, lastLog: logs.length ? logs[logs.length - 1].date : null,
       km: logs.reduce((s, l) => s + (l.km || 0), 0)
     };
@@ -795,7 +802,8 @@
     const st = computeStats(ctx);
     let html = '';
     html += `<div class="kpis">
-      <div class="kpi"><div class="l">Trainingsminuten erreicht</div><div class="v">${pctTxt(st.pct)}</div><div class="s">${fmtMin(st.doneMin)} von ${fmtMin(st.plannedMin)}</div><div class="meter"><i style="width:${Math.min(100, (st.pct || 0) * 100)}%"></i></div></div>
+      <div class="kpi"><div class="l">Trainingsminuten erreicht</div><div class="v">${pctTxt(st.pct)}</div><div class="s">${fmtMin(st.doneMin)} von ${fmtMin(st.plannedMin)}</div><div class="meter"><i style="width:${Math.min(100, (st.pct || 0) * 100)}%"></i></div>
+        <div class="kpimini"><span class="chip warn" title="Anteil der geplanten Minuten, die krank gemeldet wurden">Krank ${Math.round(st.sickPct * 100)} %</span><span class="chip bad" title="Anteil der geplanten Minuten, die als verhindert eingetragen wurden">Verhindert ${Math.round(st.missedPct * 100)} %</span><span class="chip" title="Anteil der geplanten Minuten vergangener Tage ohne Eintrag">kein Eintrag ${Math.round(st.openPct * 100)} %</span></div></div>
       <div class="kpi"><div class="l">Diese Woche</div><div class="v">${fmtMin(st.thisWeekDone)}</div><div class="s">von ${fmtMin(st.thisWeekPlanned)} bis heute geplant</div></div>
       <div class="kpi"><div class="l">Einheiten protokolliert</div><div class="v">${st.dueLogged}/${st.due}</div><div class="s">${[st.open.length ? st.open.length + ' offen' : '', st.missed ? st.missed + ' verhindert' : ''].filter(Boolean).join(' · ') || 'alles eingetragen'}</div></div>
       <div class="kpi"><div class="l">Ø RPE</div><div class="v">${st.rpeAvg ? fmtNum(st.rpeAvg, 1) : '–'}</div><div class="s">letzte 7 Tage: ${st.rpe7 ? fmtNum(st.rpe7, 1) : '–'}</div></div>
