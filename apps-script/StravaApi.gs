@@ -212,6 +212,7 @@ function stSportGuess_(c) {
   if (t === 'Rowing') return 'Rudern';
   if (/Ride/.test(t)) return c.trainer || t === 'VirtualRide' ? 'Spinning' : 'Rad';
   if (/Run/.test(t)) return 'Laufen';
+  if (/Hike|Walk/.test(t)) return 'Wandern';
   if (t === 'Swim') return 'Schwimmen';
   if (t === 'InlineSkate') return 'Inliner';
   if (t === 'Yoga') return 'Yoga';

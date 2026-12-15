@@ -112,6 +112,7 @@ var PARSER = (function () {
     var tt = norm(title);
     if (/boot|rudern|kleinboot|langstrecke|rangliste/.test(tt)) return 'Rudern';
     if (/ergo/.test(tt)) return 'Ergo';
+    if (/wander/.test(tt)) return 'Wandern';
     if (/lauf/.test(tt)) return 'Laufen';
     if (/spinning|rad\b|rad\/|bike/.test(tt)) return 'Rad/Spinning';
     if (/schwimm/.test(tt)) return 'Schwimmen';
@@ -119,6 +120,7 @@ var PARSER = (function () {
     if (/yoga|mobilit|regeneration/.test(tt)) return 'Mobilität/Yoga';
     if (/ergo/.test(t)) return 'Ergo';
     if (/bike|rad/.test(t)) return 'Rad/Spinning';
+    if (/wander/.test(t)) return 'Wandern';
     if (/lauf/.test(t)) return 'Laufen';
     return 'Sonstiges';
   }
