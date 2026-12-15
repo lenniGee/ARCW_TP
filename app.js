@@ -1260,8 +1260,8 @@
     };
     const emptyPart = () => ({ sport: '', minutes: '', km: '', hr: '' });
     const clonePart = (p) => ({ sport: p.sport || '', minutes: p.minutes == null ? '' : p.minutes, km: p.km == null ? '' : p.km, hr: p.hr == null ? '' : p.hr, c2: p.c2 || null, st: p.st || null });
-    // Strava nur bei Ausdauer-Bestandteilen außer Ergo (dort Concept2), nie bei Kraft
-    const ST_PART_SPORTS = ['Rudern', 'Ruderbecken', 'Rad', 'Spinning', 'Inliner', 'Laufen', 'Schwimmen', 'Hallensport', 'Sonstiges'];
+    // Strava bei allen Bestandteilen außer Ergo (dort Concept2) und Kraft (beides wird separat ausgewertet)
+    const ST_NO_SPORTS = ['Ergo', 'Kraft'];
     const stOK = ctx.isCoach ? !!(ctx.athlete && ctx.athlete.strava) : !!(S.user && S.user.strava);
     if (log && log.parts && log.parts.length) st.parts = log.parts.map(clonePart);
     else if (log && log.type !== 'kraft') st.parts = [clonePart({ sport: log.sport, minutes: log.minutes, km: log.km, hr: log.hr })];
@@ -1299,7 +1299,8 @@
     const body = $('#mbody');
     function draw() {
       const isKraft = st.type === 'kraft' && !st.alt;
-      const altKraft = st.alt && st.parts.some((p) => p.sport === 'Kraft');
+      // Kraft-Bestandteil (auch in Ausdauer-Einheiten möglich) → Übungen/Gewichte eintragen
+      const altKraft = !isKraft && st.parts.some((p) => p.sport === 'Kraft');
       let h = '';
       if (isExtra) {
         h += `<div class="formsec"><h3>Einheit</h3>
@@ -1378,7 +1379,7 @@
         <label class="upload">${ICON.camera}<span>Foto hinzufügen</span><input type="file" id="ffile" accept="image/*" multiple></label>
         <div class="files" id="fprev"></div></div>`;
       h += `<div class="formsec"><h3>Kommentar</h3><textarea class="in" id="fcomment" placeholder="Wie lief's? Technik, Wetter, Gefühl …">${esc(log ? log.comment : '')}</textarea></div>`;
-      if (!isKraft && !altKraft) h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen. Ist ein Feld befüllt, erscheint ein weiteres.</div><div id="fstlinks"></div></div>`;
+      if (!isKraft && !(st.parts.length && st.parts.every((p) => p.sport === 'Kraft'))) h += `<div class="formsec"><h3>Strava-Link</h3><div class="faint" style="margin:2px 0 8px">Optional – in Strava bei der Aktivität „Teilen“ → „Link kopieren“ und hier einfügen. Ist ein Feld befüllt, erscheint ein weiteres.</div><div id="fstlinks"></div></div>`;
       body.innerHTML = h;
 
       // Events
@@ -1474,12 +1475,12 @@
       const list = $('#plist');
       if (!list) return;
       list.innerHTML = st.parts.map((p, i) => {
-        const base = st.alt ? SPORTS.slice(0, SPORTS.indexOf('Rumpfkraft')).concat(['Kraft'], SPORTS.slice(SPORTS.indexOf('Rumpfkraft'))) : SPORTS;
+        const base = SPORTS.slice(0, SPORTS.indexOf('Rumpfkraft')).concat(['Kraft'], SPORTS.slice(SPORTS.indexOf('Rumpfkraft')));
         const opts = base.concat(p.sport && !base.includes(p.sport) ? [p.sport] : []);
         return `<div class="part" data-p="${i}">
           <div class="part-top"><select class="in" data-pf="sport" aria-label="Sportart"><option value="">Sportart wählen …</option>${opts.map((x) => `<option ${x === p.sport ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
           ${/ergo/i.test(p.sport) ? `<button type="button" class="btn small secondary c2btn" data-pc2="${i}" title="Daten aus dem Concept2-Logbook laden">Concept2</button>` : ''}
-          ${stOK && ST_PART_SPORTS.includes(p.sport) ? `<button type="button" class="btn small secondary stpbtn" data-pst="${i}" title="Aktivität aus Strava übernehmen">Strava</button>` : ''}
+          ${stOK && p.sport && !ST_NO_SPORTS.includes(p.sport) ? `<button type="button" class="btn small secondary stpbtn" data-pst="${i}" title="Aktivität aus Strava übernehmen">Strava</button>` : ''}
           <label class="iconbtn pcam" aria-label="Foto zu diesem Bestandteil">${ICON.camera}<input type="file" accept="image/*" multiple data-pcam="${i}"></label>
           <button type="button" class="iconbtn" data-pdel="${i}" aria-label="Bestandteil entfernen">✕</button></div>
           ${(() => { const n = st.files.filter((f) => f.part && f.part === (p.sport || 'Bestandteil ' + (i + 1))).length; return n ? `<div class="pphoto">✓ ${n} Foto${n > 1 ? 's' : ''} zugeordnet</div>` : ''; })()}
@@ -1497,12 +1498,12 @@
           const upd = () => {
             const wasK = st.parts.some((q) => q.sport === 'Kraft');
             st.parts[i][f] = el.value; updateTotal();
-            if (f === 'sport' && el.tagName === 'SELECT') { if (st.alt && wasK !== st.parts.some((q) => q.sport === 'Kraft')) { snapshot(); draw(); } else renderParts(); }
+            if (f === 'sport' && el.tagName === 'SELECT') { if (wasK !== st.parts.some((q) => q.sport === 'Kraft')) { snapshot(); draw(); } else renderParts(); }
           };
           el.addEventListener('input', upd); el.addEventListener('change', upd);
         });
       });
-      $$('[data-pdel]', list).forEach((b) => b.onclick = () => { const wasK = st.parts.some((q) => q.sport === 'Kraft'); st.parts.splice(Number(b.dataset.pdel), 1); if (st.alt && wasK !== st.parts.some((q) => q.sport === 'Kraft')) { snapshot(); draw(); } else renderParts(); });
+      $$('[data-pdel]', list).forEach((b) => b.onclick = () => { const wasK = st.parts.some((q) => q.sport === 'Kraft'); st.parts.splice(Number(b.dataset.pdel), 1); if (wasK !== st.parts.some((q) => q.sport === 'Kraft')) { snapshot(); draw(); } else renderParts(); });
       $$('[data-pc2x]', list).forEach((b) => b.onclick = () => { st.parts[Number(b.dataset.pc2x)].c2 = null; renderParts(); });
       // Strava pro Bestandteil (nur freigeschaltete Sportler): Aktivitäten der letzten BACKDAYS Tage
       const stUrl = (id) => 'https://www.strava.com/activities/' + id;
