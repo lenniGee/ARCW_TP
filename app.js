@@ -447,7 +447,7 @@
       : `<div class="faint">Verbinde dein Strava-Konto, dann lassen sich deine Aktivitäten direkt ins Protokoll übernehmen.</div><a class="btn small mt stbtn" href="${esc(c.authUrl)}">Mit Strava verbinden</a>`}</div>`;
     const off = $('#stoff'); if (off) off.onclick = async () => { if (!confirm('Strava-Verbindung trennen?')) return; try { const r = await api('stDisconnect', {}); S.st = r.strava; fillStCard(ctx); } catch (e) { toast(e.message); } };
   }
-  const ST_SPORT = (a) => { const t = a.type || ''; if (t === 'VirtualRow' || (t === 'Rowing' && a.trainer)) return 'Ergo'; if (t === 'Rowing') return 'Rudern'; if (/Ride/.test(t)) return a.trainer || t === 'VirtualRide' ? 'Spinning' : 'Rad'; if (/Run/.test(t)) return 'Laufen'; if (t === 'Swim') return 'Schwimmen'; if (t === 'InlineSkate') return 'Inliner'; if (t === 'Yoga') return 'Yoga'; return 'Sonstiges'; };
+  const ST_SPORT = (a) => { const t = a.type || ''; if (t === 'VirtualRow' || (t === 'Rowing' && a.trainer)) return 'Ergo'; if (t === 'Rowing') return 'Rudern'; if (/Ride/.test(t)) return a.trainer || t === 'VirtualRide' ? 'Spinning' : 'Rad'; if (/Run/.test(t)) return 'Laufen'; if (/Hike|Walk/.test(t)) return 'Wandern'; if (t === 'Swim') return 'Schwimmen'; if (t === 'InlineSkate') return 'Inliner'; if (t === 'Yoga') return 'Yoga'; return 'Sonstiges'; };
   async function fillC2Card(ctx) {
     const el = $('#c2card'); if (!el || ctx.isCoach) return;
     const c = await c2Status();
@@ -1150,7 +1150,7 @@
   }
 
   // ------------------------------------------------------------ Bestandteile aus dem Ablauf erkennen
-  const SPORTS = ['Rudern', 'Ruderbecken', 'Ergo', 'Rad', 'Spinning', 'Inliner', 'Laufen', 'Schwimmen', 'Hallensport', 'Rumpfkraft', 'Athletik', 'Athletiklehrgang', 'Mobilisation', 'Yoga', 'Dehnen', 'Sonstiges'];
+  const SPORTS = ['Rudern', 'Ruderbecken', 'Ergo', 'Rad', 'Spinning', 'Inliner', 'Laufen', 'Wandern', 'Schwimmen', 'Hallensport', 'Rumpfkraft', 'Athletik', 'Athletiklehrgang', 'Mobilisation', 'Yoga', 'Dehnen', 'Sonstiges'];
   // alte Sammel-Sportarten (aus dem Plan-Parser) auf die neuen Einzel-Sportarten abbilden
   const LEGACY_SPORT = { 'Rad/Spinning': 'Rad', 'Rumpf/Athletik': 'Athletik', 'Mobilität/Yoga': 'Yoga' };
   const SPORT_KEYS = [
@@ -1164,6 +1164,7 @@
     ['Spinning', /spinning/i],
     ['Rad', /bike|\brad\b|rad\/|einrollen|radfahren/i],
     ['Inliner', /inliner|inline|skaten|skating/i],
+    ['Wandern', /wander|hike|hiking|bergtour/i],
     ['Laufen', /lauf|traben|jogg/i],
     ['Schwimmen', /schwimm/i],
     ['Hallensport', /halle|hallensport|spiele/i],
