@@ -616,7 +616,7 @@
       ${fend ? `<div class="faint" style="margin:2px 0 4px">Trend bis ${new Date(fend.t).getDate()}.${new Date(fend.t).getMonth() + 1}. ${String(new Date(fend.t).getHours()).padStart(2, '0')}:00 Uhr: ${fend.lo === fend.hi ? fend.lo : fend.lo + '–' + fend.hi} cm${fmax != null && fmax >= 200 ? ' · Spitze bis ' + fmax + ' cm' : ''}</div>` : ''}
       <svg class="chart pegelchart" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Pegelverlauf Würzburg mit Trend">${g}</svg>
       <div class="legend pegellegend">${PEGEL_LINES.map((l) => `<span><i style="background:${l.col}"></i>${l.cm} ${esc(l.label)}</span>`).join('')}</div>
-      <div class="faint" style="font-size:12px;margin-top:4px">Für uns (ungesteuert) gilt ab 200 cm Ruderverbot. Quelle: <a href="https://www.hnd.bayern.de/pegel/unterer_main/wuerzburg-24042000?vhs_type=trend" target="_blank" rel="noopener">Hochwassernachrichtendienst Bayern</a></div>`;
+      <div class="faint" style="font-size:12px;margin-top:4px">Quelle: <a href="https://www.hnd.bayern.de/pegel/unterer_main/wuerzburg-24042000?vhs_type=trend" target="_blank" rel="noopener">Hochwassernachrichtendienst Bayern</a></div>`;
   }
 
   function renderToday(app, ctx) {
