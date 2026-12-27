@@ -671,7 +671,7 @@ function pick_(obj, access) {
 
 /* ------------------------------------------------------------------ Pegel Würzburg (HND Bayern) */
 function pegel_() {
-  var cache = CacheService.getScriptCache(), c = cache.get('pegel_wue');
+  var cache = CacheService.getScriptCache(), c = cache.get('pegel_wue2');
   if (c) return { pegel: JSON.parse(c) };
   var r = UrlFetchApp.fetch('https://www.hnd.bayern.de/pegel/unterer_main/wuerzburg-24042000/tabelle', { muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('Pegel nicht erreichbar');
@@ -683,7 +683,12 @@ function pegel_() {
   }
   meas.reverse(); fc.reverse();
   var vh = html.match(/Vorhersage vom\s*([0-9.]+\s*[0-9:]+)/);
-  var out = { meas: meas.slice(-800), fc: fc, vhs: vh ? vh[1] : '' };
-  if (meas.length) cache.put('pegel_wue', JSON.stringify(out), 600);
+  var png = '';
+  try {
+    var gr = UrlFetchApp.fetch('https://www.hnd.bayern.de/webservices/graphik.php?cache=hnd&statnr=24042000&thema=hochwasser.meldestufen&wert=wasserstand&trend=true&geber=0', { muteHttpExceptions: true });
+    if (gr.getResponseCode() === 200) png = Utilities.base64Encode(gr.getBlob().getBytes()); // 2-Tage-Trend gibt es nur als Grafik – die App liest ihn daraus aus
+  } catch (e) { png = ''; }
+  var out = { meas: meas.slice(-800), fc: fc, vhs: vh ? vh[1] : '', png: png };
+  if (meas.length) cache.put('pegel_wue2', JSON.stringify(out), 600);
   return { pegel: out };
 }
