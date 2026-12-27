@@ -265,11 +265,14 @@
   function kraftExercises(ctx, unit) {
     if (unit.type !== 'kraft') return { list: [], source: '' };
     const k = ctx.kraft;
+    // Übungen mit Jahrgang („Nur 1./2. Jahr“): Sportler sehen nur ihre Variante (ohne Eintrag = 1. Jahr), die Gruppenansicht zeigt beide
+    const yr = ctx.groupView ? 0 : (Number(ctx.athlete && ctx.athlete.jahr) || 1);
+    const byYear = (list) => list.filter((e) => !e.year || !yr || e.year === yr);
     if (k && k.blocks && k.order && k.order.length) {
       const want = unit.kraftBlock;
-      if (want && k.blocks[want]) return { list: k.blocks[want].exercises, source: 'sheet', block: want };
+      if (want && k.blocks[want]) return { list: byYear(k.blocks[want].exercises), source: 'sheet', block: want };
       if (want) return { list: [], source: '', missing: want };
-      if (k.order.length === 1) return { list: k.blocks[k.order[0]].exercises, source: 'sheet', block: k.order[0] };
+      if (k.order.length === 1) return { list: byYear(k.blocks[k.order[0]].exercises), source: 'sheet', block: k.order[0] };
     }
     if (unit.exercises && unit.exercises.length) return { list: unit.exercises.map((e) => ({ name: e.name, reps: e.sets, weighted: true })), source: 'text' };
     return { list: [], source: '' };
@@ -279,7 +282,7 @@
     const ex = kraftExercises(ctx, unit);
     if (ex.missing) return `<div class="note">Kraftplan „Plan ${esc(ex.missing)}“ ist im Kraft-Blatt noch nicht hinterlegt.</div>`;
     if (ex.source !== 'sheet' || !ex.list.length) return '';
-    const rows = ex.list.map((e) => `<tr><td>${esc(e.nr)}</td><td><b>${esc(e.name)}</b>${e.material ? `<div class="faint">${esc(e.material)}</div>` : ''}${e.hint ? `<div class="faint">${esc(e.hint)}</div>` : ''}${e.video ? `<div><a href="${esc(e.video)}" target="_blank" rel="noopener">Video ansehen</a></div>` : ''}</td><td class="num">${esc(e.sets)}×${esc(e.reps)}</td><td class="num">${e.pause !== '' && e.pause != null ? esc(e.pause) + ' s' : ''}</td></tr>`).join('');
+    const rows = ex.list.map((e) => `<tr><td>${esc(e.nr)}</td><td><b>${esc(e.name)}</b>${e.year ? ` <span class="chip">${e.year}. Jahr</span>` : ''}${e.material ? `<div class="faint">${esc(e.material)}</div>` : ''}${e.hint ? `<div class="faint">${esc(e.hint)}</div>` : ''}${e.video ? `<div><a href="${esc(e.video)}" target="_blank" rel="noopener">Video ansehen</a></div>` : ''}</td><td class="num">${esc(e.sets)}×${esc(e.reps)}</td><td class="num">${e.pause !== '' && e.pause != null ? esc(e.pause) + ' s' : ''}</td></tr>`).join('');
     return `<details class="ersatz" ${S.expanded['kx' + unit.key] ? 'open' : ''} data-x="kx${esc(unit.key)}"><summary>Kraftplan ${esc(ex.block)} anzeigen (${ex.list.length} Übungen)</summary>
       <div class="tablewrap exlist"><table><thead><tr><th>Nr.</th><th>Übung</th><th class="num">Sätze×Wdh.</th><th class="num">Pause</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
   }
@@ -1333,7 +1336,7 @@
         const key = 'c' + u.key;
         html += `<div class="compact" style="padding:8px 0;margin:0;border-bottom:1px solid var(--line)" data-cexp="${esc(key)}"><span class="dot ${u.type === 'rest' ? 'rest' : ''}"></span><div class="t"><b>${esc(u.title)}</b><span class="faint">${esc([u.time, u.zone].filter(Boolean).join(' · '))}</span></div><span class="mins">${u.minutes ? u.minutes + '<small> min</small>' : ''}</span></div>`;
         if (S.expanded[key]) {
-          const ctx = { plan, kraft: ath[0].kraft ? C.kraft[ath[0].kraft] : null, logs: [], settings: C.settings, isCoach: true };
+          const ctx = { plan, kraft: ath[0].kraft ? C.kraft[ath[0].kraft] : null, logs: [], settings: C.settings, isCoach: true, groupView: true };
           html += `<div style="margin-top:8px">${unitCard(ctx, u, { noLog: true }).replace('class="card"', 'class="card" style="box-shadow:none;background:var(--surface-2)"')}</div>`;
         }
       });
