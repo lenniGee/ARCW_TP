@@ -119,7 +119,8 @@ function handle_(req) {
       case 'login': touchLogin_(user); res = { user: publicUser_(user) }; break;
       case 'athlete': res = athleteData_(user, req.athlete); break;
       case 'coach': res = coachData_(user); break;
-      case 'hall': res = { hall: hallOfFame_() }; break;
+      case 'hall': res = { hall: hallOfFame_(user) }; break;
+      case 'pegel': res = pegel_(); break;
       case 'saveLog': res = saveLog_(user, req.log, req.files || []); break;
       case 'deleteLog': res = deleteLog_(user, req.id); break;
       case 'c2Status': res = c2Status_(user, req.athlete); break;
@@ -294,7 +295,7 @@ function num_(v) {
 function resolveAthlete_(user, athleteName) {
   if (user.role === 'coach' && athleteName) {
     var a = readAccess_().filter(function (u) { return u.name === athleteName; })[0];
-    if (!a) throw new Error('Sportler nicht gefunden');
+    if (!a || !inScope_(user, a)) throw new Error('Sportler nicht gefunden');
     return a;
   }
   if (user.role === 'coach') throw new Error('Bitte Sportler wählen');
@@ -323,7 +324,7 @@ function athleteData_(user, athleteName) {
 
 function coachData_(user) {
   if (user.role !== 'coach') throw new Error('Nur für Trainer');
-  var access = readAccess_().filter(function (u) { return u.role === 'athlete'; });
+  var access = readAccess_().filter(function (u) { return u.role === 'athlete' && inScope_(user, u); });
   var plans = {}, kraft = {};
   access.forEach(function (a) {
     if (!plans[a.plan]) plans[a.plan] = readPlan_(a.plan);
@@ -335,17 +336,17 @@ function coachData_(user) {
     athletes: access.map(publicUser_),
     plans: plans,
     kraft: kraft,
-    zones: typeof c2ZonesFromSheet_ === 'function' ? c2ZonesFromSheet_() : {},
+    zones: typeof c2ZonesFromSheet_ === 'function' ? pick_(c2ZonesFromSheet_(), access) : {},
     loginInfo: loginInfo_(user),
     zoneTables: zoneTables_(access),
-    ergotests: ergotests_(),
-    logs: readLogs_(null)
+    ergotests: pick_(ergotests_(), access),
+    logs: readLogs_(null).filter(function (l) { return access.some(function (a) { return a.name === l.athlete; }); })
   };
 }
 
-function hallOfFame_() {
+function hallOfFame_(user) {
   var s = settings_();
-  var access = readAccess_().filter(function (u) { return u.role === 'athlete'; });
+  var access = readAccess_().filter(function (u) { return u.role === 'athlete' && inScope_(user, u); });
   var logs = readLogs_(null);
   var tz = 'Europe/Berlin'; // „heute“ und Wochenbeginn immer in Berliner Zeit
   var now = new Date();
@@ -510,6 +511,7 @@ function deleteLog_(user, id) {
     var logs = readLogs_(user.role === 'coach' ? null : user.name);
     var l = logs.filter(function (x) { return x.id === String(id); })[0];
     if (!l) throw new Error('Eintrag nicht gefunden');
+    if (user.role === 'coach' && !inScope_(user, readAccess_().filter(function (u) { return u.name === l.athlete; })[0] || {})) throw new Error('Eintrag nicht gefunden');
     if (user.role !== 'coach' && l.date < minLogDate_()) throw new Error('Dieser Eintrag ist älter als ' + BACKDAYS + ' Tage und kann nicht mehr gelöscht werden.');
     logSheet_().deleteRow(l.row);
     return { deleted: id };
@@ -649,4 +651,39 @@ function stravaLink_(v) {
     if (out.indexOf(m[0]) < 0) out.push(m[0]);
   });
   return out.join('\n');
+}
+
+/* ------------------------------------------------------------------ Trainer-Bereich (Gruppe im Reiter Zugang) */
+function coachScope_(user) {
+  if (!user || user.role !== 'coach') return null;
+  var g = String(user.group || '').toUpperCase().split(/[\s,;\/]+/).filter(String);
+  return g.length ? g : null;
+}
+function inScope_(user, a) {
+  var s = coachScope_(user);
+  return !s || s.indexOf(String((a && a.group) || '').toUpperCase()) >= 0;
+}
+function pick_(obj, access) {
+  var out = {};
+  (access || []).forEach(function (a) { if (obj && obj[a.name] != null) out[a.name] = obj[a.name]; });
+  return out;
+}
+
+/* ------------------------------------------------------------------ Pegel Würzburg (HND Bayern) */
+function pegel_() {
+  var cache = CacheService.getScriptCache(), c = cache.get('pegel_wue');
+  if (c) return { pegel: JSON.parse(c) };
+  var r = UrlFetchApp.fetch('https://www.hnd.bayern.de/pegel/unterer_main/wuerzburg-24042000/tabelle', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('Pegel nicht erreichbar');
+  var html = r.getContentText();
+  var re = /<td[^>]*>\s*(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})\s*<\/td>\s*<td[^>]*>\s*(?:<[^>]+>\s*)*([0-9]+)(?:\s*[-–]\s*([0-9]+))?\s*(?:<\/[^>]+>\s*)*<\/td>/g, m, meas = [], fc = [];
+  while ((m = re.exec(html))) {
+    var t = m[3] + '-' + m[2] + '-' + m[1] + 'T' + m[4] + ':' + m[5];
+    if (m[7]) fc.push([t, Number(m[6]), Number(m[7])]); else meas.push([t, Number(m[6])]);
+  }
+  meas.reverse(); fc.reverse();
+  var vh = html.match(/Vorhersage vom\s*([0-9.]+\s*[0-9:]+)/);
+  var out = { meas: meas.slice(-800), fc: fc, vhs: vh ? vh[1] : '' };
+  if (meas.length) cache.put('pegel_wue', JSON.stringify(out), 600);
+  return { pegel: out };
 }

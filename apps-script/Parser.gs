@@ -112,6 +112,8 @@ var PARSER = (function () {
     var tt = norm(title);
     if (/boot|rudern|kleinboot|langstrecke|rangliste/.test(tt)) return 'Rudern';
     if (/ergo/.test(tt)) return 'Ergo';
+    if (/langlauf|skitour/.test(tt)) return 'Ski (Langlauf)';
+    if (/\bski\b|skifahren|ski \(abfahrt\)/.test(tt)) return 'Ski (Abfahrt)';
     if (/wander/.test(tt)) return 'Wandern';
     if (/lauf/.test(tt)) return 'Laufen';
     if (/spinning|rad\b|rad\/|bike/.test(tt)) return 'Rad/Spinning';
