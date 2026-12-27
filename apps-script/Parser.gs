@@ -305,6 +305,10 @@ var PARSER = (function () {
       if (cols.block != null && str(row[cols.block])) lastBlockLabel = str(row[cols.block]);
       var reps = cols.reps != null ? row[cols.reps] : '';
       if (typeof reps === 'number') reps = String(reps);
+      // „Nur 1. Jahr:“ / „Nur 2. Jahr:“ am Anfang des Hinweises = Übung nur für diesen Jahrgang (z. B. B-Junioren)
+      var hint = cols.hint != null ? str(row[cols.hint]) : '', year = null;
+      var ym = hint.match(/^nur\s*([12])\.\s*jahr\s*[:–-]\s*/i);
+      if (ym) { year = Number(ym[1]); hint = hint.slice(ym[0].length); }
       current.exercises.push({
         nr: cols.nr != null ? str(row[cols.nr]) : '',
         block: lastBlockLabel,
@@ -313,7 +317,8 @@ var PARSER = (function () {
         sets: cols.sets != null && row[cols.sets] !== '' ? Number(row[cols.sets]) : '',
         reps: str(reps),
         pause: cols.pause != null && row[cols.pause] !== '' ? Number(row[cols.pause]) : '',
-        hint: cols.hint != null ? str(row[cols.hint]) : '',
+        hint: hint,
+        year: year,
         video: cols.video != null && links && links[r] ? (links[r][cols.video] || '') : '',
         weighted: !/^(warm|cool)/i.test(lastBlockLabel)
       });
