@@ -132,6 +132,7 @@ function handle_(req) {
       case 'stConnect': res = stConnect_(user, req.code); break;
       case 'stDisconnect': res = stDisconnect_(user); break;
       case 'stActivities': res = stActivities_(user, req.athlete); break;
+      case 'stStreams': res = stStreams_(user, req.athlete, req.id); break;
       default: throw new Error('Unbekannte Aktion');
     }
     res.ok = true;
@@ -424,7 +425,7 @@ function saveLog_(user, log, files) {
     var parts = (log.parts || []).filter(function (p) { return p && (p.sport || p.minutes !== '' || p.km !== '' || p.hr !== ''); }).map(function (p) {
       var o = { sport: String(p.sport || 'Sonstiges'), minutes: num_(p.minutes), km: num_(p.km), hr: num_(p.hr) };
       if (p.c2 && p.c2.id) o.c2 = c2Clean_(p.c2);
-      if (p.st && p.st.id) o.st = { id: String(p.st.id), name: String(p.st.name || '').slice(0, 80) };
+      if (p.st && p.st.id) o.st = stClean_(p.st);
       return o;
     });
     var weights = (log.weights || []).filter(function (w) { return w && w.name; }).map(function (w) {

@@ -220,3 +220,46 @@ function stSportGuess_(c) {
   if (t === 'Yoga') return 'Yoga';
   return 'Sonstiges';
 }
+
+// Verlauf einer Aktivität für das Protokoll (Bild + Zonen): Tempo, Puls, Kadenz in 60 Abschnitten, Zeit in Zonen
+function stStreams_(user, athleteName, id) {
+  var a = resolveAthlete_(user, athleteName);
+  if (!/^\d+$/.test(String(id || ''))) throw new Error('Ungültige Strava-Aktivität');
+  var x = stGet_(a.name, '/activities/' + id);
+  var j = stGet_(a.name, '/activities/' + id + '/streams?keys=time,heartrate,velocity_smooth,cadence&key_by_type=true') || {};
+  var c = stCompact_(x);
+  var t = j.time ? j.time.data : [], hr = j.heartrate ? j.heartrate.data : null, vel = j.velocity_smooth ? j.velocity_smooth.data : null, cad = j.cadence ? j.cadence.data : null;
+  var tot = t.length ? t[t.length - 1] : 0, B = 60;
+  var bins = function (arr, scale, ok) {
+    if (!arr || !tot) return [];
+    var s = [], n = [];
+    for (var b = 0; b < B; b++) { s.push(0); n.push(0); }
+    for (var i = 0; i < t.length; i++) { var v = arr[i]; if (!ok(v)) continue; var k = Math.min(B - 1, Math.floor(t[i] / tot * B)); s[k] += v; n[k]++; }
+    return s.map(function (v, k) { return n[k] ? Math.round(v / n[k] * scale) : 0; });
+  };
+  var z = (typeof c2ZonesFromSheet_ === 'function' ? c2ZonesFromSheet_() : {})[a.name] || null;
+  var row = /Row/.test(c.type);
+  var zh = [0, 0, 0, 0, 0, 0], zs = [0, 0, 0, 0, 0, 0];
+  for (var i = 1; i < t.length; i++) {
+    var dt = Math.min(10, t[i] - t[i - 1]);
+    if (z && hr && hr[i] > 40) { var k = 0; while (k < 5 && hr[i] >= (z.hr[k] || 999)) k++; zh[k] += dt; }
+    if (z && row && vel && vel[i] > 0.5) { var sp = 500 / vel[i], m = 0; while (m < 5 && sp <= (z.sp[m] || 0)) m++; zs[m] += dt; }
+  }
+  return { stream: stClean_({
+    id: c.id, name: c.name, type: c.type, trainer: c.trainer, start: c.start, elapsed: c.elapsed, moving: c.moving,
+    dist: Math.round(c.dist || 0), elev: Math.round(x.total_elevation_gain || 0), hr: c.hr, hrMax: c.hrMax, cad: c.cad ? Math.round(c.cad) : null,
+    watt: c.watt, kcal: x.calories ? Math.round(x.calories) : null, tot: Math.round(tot),
+    hc: bins(hr, 1, function (v) { return v > 40; }), vc: bins(vel, 100, function (v) { return v > 0.3; }), cc: bins(cad, 1, function (v) { return v > 0; }),
+    zh: zh.map(Math.round), zs: row ? zs.map(Math.round) : []
+  }) };
+}
+function stClean_(s) {
+  if (!s || !s.id) return null;
+  var nums = function (a, max) { return Array.isArray(a) ? a.slice(0, max || 80).map(function (v) { return Math.round(Number(v) || 0); }) : []; };
+  var n = function (v) { return v == null || v === '' || isNaN(Number(v)) ? null : Number(v); };
+  return {
+    id: String(s.id), name: String(s.name || '').slice(0, 80), type: String(s.type || '').slice(0, 30), trainer: !!s.trainer, start: String(s.start || '').slice(0, 16),
+    elapsed: n(s.elapsed), moving: n(s.moving), dist: n(s.dist), elev: n(s.elev), hr: n(s.hr), hrMax: n(s.hrMax), cad: n(s.cad), watt: n(s.watt), kcal: n(s.kcal), tot: n(s.tot),
+    hc: nums(s.hc), vc: nums(s.vc), cc: nums(s.cc), zh: nums(s.zh, 6), zs: nums(s.zs, 6)
+  };
+}
