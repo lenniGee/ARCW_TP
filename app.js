@@ -412,6 +412,128 @@
     const ps = (l.parts || []).filter((p) => p.c2 && p.c2.id);
     return ps.map((p) => `<div class="c2box"><div class="c2head"><span class="chip c2">Concept2</span> <b>${esc(p.sport)}</b> <span class="faint">${esc(c2Summary(p.c2))}</span></div>${c2Chart(p.c2, chartW() - 40)}</div>`).join('');
   }
+  // ------------------------------------------------------------ Strava-Verlauf (Tempo + Puls nach Zonen)
+  const ST_ZC = ['#9cc3f0', '#3f8ee0', '#0d3a7a', '#eda100', '#eb6834', '#b0272a'];
+  // Darstellung des Tempos je Sportart: Rudern = Split /500 m, Laufen/Wandern = min/km, Schwimmen = /100 m, sonst km/h
+  function stMode(s, sport) {
+    const t = String((s && s.type) || ''), sp = String(sport || '');
+    if (/Row/.test(t) || /^(Rudern|Ergo|Ruderbecken)$/.test(sp)) return 'split';
+    if (/Swim/.test(t) || sp === 'Schwimmen') return 'swim';
+    if (/Run|Walk|Hike/.test(t) || /^(Laufen|Wandern)$/.test(sp)) return 'pace';
+    return 'speed';
+  }
+  const stPaceVal = (mode, v) => !v ? 0 : mode === 'split' ? 500 / v : mode === 'pace' ? 1000 / v : mode === 'swim' ? 100 / v : v * 3.6;
+  const fmtMmss = (sec) => { if (!sec) return '–'; sec = Math.round(sec); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+  const stPaceFmt = (mode, x) => !x ? '–' : mode === 'split' ? fmtSplit(x) : mode === 'speed' ? fmtNum(x, 1) : fmtMmss(x);
+  const stPaceUnit = (mode) => mode === 'split' ? '/500 m' : mode === 'pace' ? '/km' : mode === 'swim' ? '/100 m' : 'km/h';
+  const stPaceLabel = (mode) => mode === 'split' ? 'Split' : mode === 'speed' ? 'Tempo' : 'Pace';
+  const stCadLabel = (mode, sport) => mode === 'split' ? 'SF' : mode === 'pace' ? 'Schritte/min' : /Rad|Spinning/.test(sport || '') ? 'Trittfrequenz' : 'Kadenz';
+  const stCad = (mode, c) => !c ? 0 : mode === 'pace' ? c * 2 : c;
+  const hasSt = (l) => (l.parts || []).some((p) => p.st && p.st.id && ((p.st.hc && p.st.hc.some(Boolean)) || (p.st.vc && p.st.vc.some(Boolean))));
+  function stSummary(s, sport) {
+    const m = stMode(s, sport), avg = s.moving && s.dist ? s.dist / s.moving : 0;
+    return [s.dist ? fmtNum(s.dist / 1000, 2) + ' km' : '', s.moving ? fmtMin(s.moving / 60) : '', avg ? 'Ø ' + stPaceFmt(m, stPaceVal(m, avg)) + ' ' + stPaceUnit(m) : '', s.hr ? 'HF ' + s.hr + (s.hrMax ? ' (max ' + Math.round(s.hrMax) + ')' : '') : '', s.watt && m === 'split' ? s.watt + ' W' : ''].filter(Boolean).join(' · ');
+  }
+  const stZoneSec = (arr) => (arr || []).reduce((a, b) => a + (Number(b) || 0), 0);
+  function stZoneBar(z, title) {
+    const tot = stZoneSec(z); if (!tot) return '';
+    return `<div class="stzone"><div class="faint" style="font-size:12px;margin:6px 0 3px">${esc(title)}</div><div class="zbar">${z.map((s, k) => s ? `<i style="width:${(s / tot * 100).toFixed(1)}%;background:${ST_ZC[k]}" title="Z${k + 1}: ${fmtMin(s / 60)}"></i>` : '').join('')}</div>
+      <div class="zleg">${z.map((s, k) => s ? `<span><b style="background:${ST_ZC[k]}"></b>Z${k + 1} ${Math.round(s / tot * 100)} %</span>` : '').join('')}</div></div>`;
+  }
+  function stChart(s, sport, w) {
+    w = w || chartW(); const h = 120, pad = { l: 38, r: 34, t: 8, b: 16 }, m = stMode(s, sport);
+    const pc = (s.vc || []).map((v) => stPaceVal(m, v / 100)).map((x) => (m === 'speed' ? (x > 1 && x < 90 ? x : 0) : (x > 30 && x < (m === 'split' ? 300 : 1200) ? x : 0)));
+    const hc = (s.hc || []).map((v) => (v > 40 ? v : 0));
+    if (!pc.some(Boolean) && !hc.some(Boolean)) return '';
+    const inv = m !== 'speed';
+    const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b, n = Math.max(pc.length, hc.length) || 1;
+    const x = (i) => pad.l + iw * (i + 0.5) / n;
+    const ok = pc.filter(Boolean); const plo = ok.length ? Math.min(...ok) : 0, phi = ok.length ? Math.max(...ok) : 1, pp = (phi - plo) * 0.08 || 1;
+    const yp = (v) => inv ? pad.t + ih * (v - plo + pp) / (phi - plo + 2 * pp) : pad.t + ih - ih * (v - plo + pp) / (phi - plo + 2 * pp);
+    const okh = hc.filter(Boolean); const hlo = okh.length ? Math.min(...okh) - 5 : 80, hhi = okh.length ? Math.max(...okh) + 5 : 200;
+    const yh = (v) => pad.t + ih - ih * (v - hlo) / (hhi - hlo || 1);
+    const path = (arr, y) => { let d = '', pen = false; arr.forEach((v, i) => { if (!v) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1); pen = true; }); return d; };
+    let g = '';
+    if (ok.length) g += `<text x="${pad.l - 4}" y="${(yp(inv ? plo : phi) + 4).toFixed(1)}" text-anchor="end" class="ax">${stPaceFmt(m, inv ? plo : phi)}</text><text x="${pad.l - 4}" y="${(yp(inv ? phi : plo)).toFixed(1)}" text-anchor="end" class="ax">${stPaceFmt(m, inv ? phi : plo)}</text><path d="${path(pc, yp)}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+    if (okh.length) g += `<text x="${w - pad.r + 4}" y="${yh(hhi - 5) + 3}" class="ax">${hhi - 5}</text><text x="${w - pad.r + 4}" y="${yh(hlo + 5) + 3}" class="ax">${hlo + 5}</text><path d="${path(hc, yh)}" fill="none" stroke="var(--bad)" stroke-width="1.6"/>`;
+    g += `<text x="${pad.l}" y="${h - 3}" class="ax">0</text><text x="${w - pad.r}" y="${h - 3}" text-anchor="end" class="ax">${fmtMin((s.tot || s.elapsed || 0) / 60)}</text>`;
+    return `<div class="legend">${ok.length ? `<span><i style="background:var(--accent)"></i>${stPaceLabel(m)} ${stPaceUnit(m)}${inv ? ' (schneller = oben)' : ''}</span>` : ''}${okh.length ? '<span><i style="background:var(--bad)"></i>Puls</span>' : ''}</div><svg width="${w}" height="${h}" class="c2chart">${g}</svg>`;
+  }
+  function stBlocks(l) {
+    const ps = (l.parts || []).filter((p) => p.st && p.st.id && (p.st.hc || p.st.vc));
+    return ps.map((p) => `<div class="c2box"><div class="c2head"><span class="chip strava">Strava</span> <b>${esc(p.sport)}</b> <span class="faint">${esc(stSummary(p.st, p.sport))}</span></div>${stChart(p.st, p.sport, chartW() - 40)}${stZoneBar(p.st.zh, 'Zeit in Puls-Zonen')}${stMode(p.st, p.sport) === 'split' ? stZoneBar(p.st.zs, 'Zeit in Split-Zonen') : ''}</div>`).join('');
+  }
+  // Bild aus Strava-Daten (wie beim Concept2-Bild; wird beim Speichern wie ein Foto mit abgelegt)
+  function stImage(s, meta) {
+    const W = 1080, cv = document.createElement('canvas'), m = stMode(s, meta.sport), row = m === 'split';
+    const zhT = stZoneSec(s.zh), zsT = row ? stZoneSec(s.zs) : 0;
+    const H = 450 + 2 * 250 + (zhT ? 184 : 0) + (zsT ? 184 : 0) + 60;
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const F = (sz, wt) => (wt || 400) + ' ' + sz + 'px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#1d5c3f'; g.fillRect(0, 0, W, 150); g.fillStyle = '#fc4c02'; g.fillRect(0, 150, W, 6);
+    g.fillStyle = '#fff'; g.font = F(46, 700); g.fillText('Strava · ' + (meta.sport || 'Ausdauer'), 48, 72);
+    g.font = F(28); g.fillText([meta.name, meta.date, String(s.start || '').slice(11, 16) ? String(s.start).slice(11, 16) + ' Uhr' : '', s.name].filter(Boolean).join(' · ').slice(0, 70), 48, 118);
+    const mmss = (t) => { t = Math.round(t || 0); const hh = Math.floor(t / 3600), mm = Math.floor(t % 3600 / 60), x = t % 60; return (hh ? hh + ':' + pad(mm) : mm) + ':' + pad(x); };
+    const avg = s.moving && s.dist ? s.dist / s.moving : 0;
+    const kp = [['Zeit (Bewegung)', mmss(s.moving)], ['Gesamtzeit', mmss(s.elapsed)], ['Distanz', s.dist ? fmtNum(s.dist / 1000, 2) + ' km' : '–'], ['Ø ' + stPaceLabel(m), avg ? stPaceFmt(m, stPaceVal(m, avg)) + ' ' + stPaceUnit(m) : '–'],
+      ['Ø HF', s.hr || '–'], ['max HF', s.hrMax ? Math.round(s.hrMax) : '–'], ['Ø ' + stCadLabel(m, meta.sport).replace('Trittfrequenz', 'TF'), s.cad ? Math.round(stCad(m, s.cad)) : '–'], row ? ['Ø Watt', s.watt ? s.watt + ' W' : '–'] : ['Höhenmeter', s.elev ? s.elev + ' m' : '–']];
+    kp.forEach(([l, v], i) => {
+      const x = 48 + (i % 4) * 250, y = 210 + Math.floor(i / 4) * 110;
+      g.fillStyle = '#6b737c'; g.font = F(24); g.fillText(l, x, y);
+      g.fillStyle = '#1d232b'; g.font = F(40, 700); g.fillText(String(v), x, y + 48);
+    });
+    const Z = meta.zones;
+    const zHr = Z && Z.hr && Z.hr.length >= 5 ? (v) => { for (let k = 0; k < 5; k++) if (v < Z.hr[k]) return k; return 5; } : null;
+    const zSp = row && Z && Z.sp && Z.sp.length >= 5 ? (v) => { for (let k = 0; k < 5; k++) if (v >= Z.sp[k]) return k; return 5; } : null;
+    const hrBands = zHr ? [0, 1, 2, 3, 4, 5].map((k) => [k === 0 ? 0 : Z.hr[k - 1], k === 5 ? 999 : Z.hr[k]]) : null;
+    const spBands = zSp ? [0, 1, 2, 3, 4, 5].map((k) => [k === 5 ? 0 : Z.sp[k], k === 0 ? 999 : Z.sp[k - 1]]) : null;
+    const inv = m !== 'speed';
+    const pc = (s.vc || []).map((v) => stPaceVal(m, v / 100)).map((x) => (m === 'speed' ? (x > 1 && x < 90 ? x : 0) : (x > 30 && x < (row ? 300 : 1200) ? x : 0)));
+    const hc = (s.hc || []).map((v) => (v > 40 ? v : 0));
+    const chart = (arr, top, h, color, label, fmt, invert, zf, bands) => {
+      const ok = arr.filter(Boolean);
+      g.fillStyle = '#6b737c'; g.font = F(22, 700); g.fillText(label, 48, top - 14);
+      const x0 = 130, x1 = W - 48, n = arr.length || 1;
+      g.strokeStyle = '#eceef1'; g.lineWidth = 2; g.strokeRect(x0, top, x1 - x0, h);
+      if (!ok.length) { g.fillStyle = '#8b939c'; g.font = F(24); g.fillText('Keine Daten in Strava', x0 + 24, top + h / 2); return top + h + 60; }
+      const lo = Math.min(...ok), hi = Math.max(...ok), pd = (hi - lo) * 0.1 || 2, a = lo - pd, b = hi + pd;
+      const yy = (v) => invert ? top + h * (v - a) / (b - a) : top + h - h * (v - a) / (b - a);
+      g.fillStyle = '#6b737c'; g.font = F(22); g.textAlign = 'right';
+      g.fillText(fmt(invert ? lo : hi), x0 - 10, top + 20); g.fillText(fmt(invert ? hi : lo), x0 - 10, top + h); g.textAlign = 'left';
+      const px = (i) => x0 + (x1 - x0) * (i + 0.5) / n;
+      if (bands) bands.forEach(([v0, v1], k) => { const lo2 = Math.max(Math.min(v0, v1), a), hi2 = Math.min(Math.max(v0, v1), b); if (hi2 <= lo2) return; const ya = yy(lo2), yb = yy(hi2); g.globalAlpha = 0.16; g.fillStyle = ST_ZC[k]; g.fillRect(x0, Math.min(ya, yb), x1 - x0, Math.abs(ya - yb)); g.globalAlpha = 1; });
+      g.lineWidth = zf ? 6 : 4; g.lineCap = 'round';
+      if (zf) {
+        for (let i = 1; i < n; i++) { const a0 = arr[i - 1], a1 = arr[i]; if (!a0 || !a1) continue; g.strokeStyle = ST_ZC[zf((a0 + a1) / 2)]; g.beginPath(); g.moveTo(px(i - 1), yy(a0)); g.lineTo(px(i), yy(a1)); g.stroke(); }
+        let lx = W - 48; g.font = F(20, 700); g.textAlign = 'right';
+        for (let k = 5; k >= 0; k--) { g.fillStyle = '#6b737c'; g.fillText('Z' + (k + 1), lx, top - 14); lx -= g.measureText('Z' + (k + 1)).width + 6; g.fillStyle = ST_ZC[k]; g.fillRect(lx - 16, top - 30, 16, 16); lx -= 30; }
+        g.textAlign = 'left';
+      } else {
+        g.strokeStyle = color; g.beginPath(); let pen = false;
+        arr.forEach((v, i) => { if (!v) { pen = false; return; } if (pen) g.lineTo(px(i), yy(v)); else g.moveTo(px(i), yy(v)); pen = true; });
+        g.stroke();
+      }
+      g.fillStyle = '#8b939c'; g.font = F(20); g.fillText('0', x0, top + h + 26); g.textAlign = 'right'; g.fillText(mmss(s.tot || s.elapsed), x1, top + h + 26); g.textAlign = 'left';
+      return top + h + 70;
+    };
+    let y = 470;
+    y = chart(pc, y, 190, '#1c5cab', (stPaceLabel(m) + ' ' + stPaceUnit(m)).toUpperCase() + (zSp ? ' · SPLIT-ZONEN' : inv ? ' (SCHNELLER = OBEN)' : ''), (v) => stPaceFmt(m, v), inv, zSp, spBands);
+    y = chart(hc, y, 190, '#c62828', zHr ? 'PULS (BPM) · PULS-ZONEN' : 'PULS (BPM)', (v) => String(Math.round(v)), false, zHr, hrBands);
+    const zbar = (z, tot, label) => {
+      g.fillStyle = '#6b737c'; g.font = F(22, 700); g.fillText(label, 48, y);
+      let x = 48; const bw = W - 96;
+      z.forEach((sec, k) => { if (!sec) return; const w = bw * sec / tot; g.fillStyle = ST_ZC[k]; g.fillRect(x, y + 14, w, 34); x += w; });
+      let lx = 48, ly = y + 82; g.font = F(22);
+      z.forEach((sec, k) => { if (!sec) return; const t = 'Z' + (k + 1) + ' ' + Math.round(sec / tot * 100) + ' % (' + Math.round(sec / 60) + ' min)'; const tw = g.measureText(t).width; if (lx + tw + 22 > W - 48) { lx = 48; ly += 34; } g.fillStyle = ST_ZC[k]; g.fillRect(lx, ly - 16, 16, 16); g.fillStyle = '#1d232b'; g.fillText(t, lx + 22, ly); lx += tw + 48; });
+      y = ly + 68;
+    };
+    if (zhT) zbar(s.zh, zhT, 'ZEIT IN PULS-ZONEN');
+    if (zsT) zbar(s.zs, zsT, 'ZEIT IN SPLIT-ZONEN (BOOTSSPLIT – NICHT 1:1 MIT ERGO VERGLEICHBAR)');
+    g.fillStyle = '#8b939c'; g.font = F(20); g.fillText('Aus Strava geladen · ARCW Training', 48, H - 24);
+    return { data: cv.toDataURL('image/jpeg', 0.85), mime: 'image/jpeg' };
+  }
   const hasC2 = (l) => (l.parts || []).some((p) => p.c2 && p.c2.id);
   async function c2Status(force) {
     if (S.c2 && !force) return S.c2;
@@ -472,8 +594,8 @@
     let status;
     if (logs.length) {
       const l = logs[0];
-      status = `<div class="status"><div class="row">${l.sick ? '<span class="chip warn">Krank</span><span class="faint">0 min – gilt als protokolliert</span>' : l.missed ? `<span class="chip bad">Verhindert</span><span class="faint">0 min – zählt als nicht protokolliert${l.comment ? ' · ' + esc(l.comment) : ''}</span>` : `<span class="chip good">✓ ${l.alt ? 'Alternativ' : 'Protokolliert'}${l.date !== unit.date ? ' am ' + fmtShort(l.date) : ''}</span>${l.alt && l.sport ? `<span class="chip">${esc(l.sport)}</span>` : ''}<span class="faint">${esc(logSummary(l))}</span>${hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : ''}${l.screenshot ? '<span class="chip">Screenshot ✓</span>' : (unit.type === 'ausdauer' && !hasC2(l) ? '<span class="chip warn">kein Screenshot</span>' : '')}`}</div>
-        ${opts.noLog || !canLog(ctx, l.date) ? '' : `<button class="btn small secondary" data-log="${esc(unit.key)}" data-id="${esc(l.id)}">Bearbeiten</button>`}</div>${c2Blocks(l)}`;
+      status = `<div class="status"><div class="row">${l.sick ? '<span class="chip warn">Krank</span><span class="faint">0 min – gilt als protokolliert</span>' : l.missed ? `<span class="chip bad">Verhindert</span><span class="faint">0 min – zählt als nicht protokolliert${l.comment ? ' · ' + esc(l.comment) : ''}</span>` : `<span class="chip good">✓ ${l.alt ? 'Alternativ' : 'Protokolliert'}${l.date !== unit.date ? ' am ' + fmtShort(l.date) : ''}</span>${l.alt && l.sport ? `<span class="chip">${esc(l.sport)}</span>` : ''}<span class="faint">${esc(logSummary(l))}</span>${hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : ''}${hasSt(l) ? '<span class="chip strava">Strava ✓</span>' : ''}${l.screenshot ? '<span class="chip">Screenshot ✓</span>' : (unit.type === 'ausdauer' && !hasC2(l) && !hasSt(l) ? '<span class="chip warn">kein Screenshot</span>' : '')}`}</div>
+        ${opts.noLog || !canLog(ctx, l.date) ? '' : `<button class="btn small secondary" data-log="${esc(unit.key)}" data-id="${esc(l.id)}">Bearbeiten</button>`}</div>${c2Blocks(l)}${stBlocks(l)}`;
     } else {
       const past = unit.date < todayISO();
       const locked = !canLog(ctx, unit.date) && unit.date < todayISO();
@@ -827,7 +949,7 @@
     });
     const rpeLogs = logs.filter((l) => l.rpe);
     const ausd = logs.filter((l) => l.type === 'ausdauer' && !l.sick && !l.missed);
-    const shots = ausd.filter((l) => l.screenshot || hasC2(l)).length;
+    const shots = ausd.filter((l) => l.screenshot || hasC2(l) || hasSt(l)).length;
     let hintsTotal = 0, hintsDone = 0;
     logs.forEach((l) => (l.hints || []).forEach((h) => { hintsTotal++; if (h.done) hintsDone++; }));
     // Wochen
@@ -1021,9 +1143,9 @@
     if (l.comment) lines.push('„' + l.comment + '“');
     const files = ctx.isCoach && l.files && l.files.length ? `<div class="row mt">${l.files.map((f, i) => `<a class="chip zone" href="${esc(f.url)}" target="_blank" rel="noopener">Foto ${i + 1}${f.part ? ' · ' + esc(f.part) : ''}</a>`).join('')}</div>` : '';
     return `<div class="card"><div class="row between"><div><b>${esc(l.title || 'Einheit')}</b> <span class="faint">${withTitleDate ? '' : fmtShort(l.date)}${l.planDate && l.planDate !== l.date ? ' · geplant ' + fmtShort(l.planDate) : ''}</span></div>
-      <div class="row">${l.alt ? '<span class="chip">Alternativ</span>' : ''}${l.sick ? '<span class="chip warn">Krank</span>' : l.missed ? '<span class="chip bad">Verhindert</span>' : (hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : '') + (l.screenshot ? '<span class="chip good">Screenshot ✓</span>' : (l.type === 'ausdauer' && !hasC2(l) ? '<span class="chip warn">kein Screenshot</span>' : ''))}${canLog(ctx, l.date) ? `<button class="btn small secondary" data-editlog="${esc(l.id)}">Bearbeiten</button>` : ''}</div></div>
+      <div class="row">${l.alt ? '<span class="chip">Alternativ</span>' : ''}${l.sick ? '<span class="chip warn">Krank</span>' : l.missed ? '<span class="chip bad">Verhindert</span>' : (hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : '') + (hasSt(l) ? '<span class="chip strava">Strava ✓</span>' : '') + (l.screenshot ? '<span class="chip good">Screenshot ✓</span>' : (l.type === 'ausdauer' && !hasC2(l) && !hasSt(l) ? '<span class="chip warn">kein Screenshot</span>' : ''))}${canLog(ctx, l.date) ? `<button class="btn small secondary" data-editlog="${esc(l.id)}">Bearbeiten</button>` : ''}</div></div>
       <div class="logline">${esc(logSummary(l))}${l.planMinutes ? ' (geplant ' + l.planMinutes + ' min)' : ''}${l.sport && !pl ? ' · ' + esc(l.sport) : ''}</div>
-      ${lines.length ? `<div class="logline">${esc(lines.join('\n'))}</div>` : ''}${c2Blocks(l)}${files}${(l.stravaLinks && l.stravaLinks.length) || l.strava ? `<div class="row mt">${(l.stravaLinks && l.stravaLinks.length ? l.stravaLinks : [l.strava]).map((u, i, all) => `<a class="chip strava" href="${esc(u)}" target="_blank" rel="noopener">Strava${all.length > 1 ? ' ' + (i + 1) : ''} ↗</a>`).join('')}</div>` : ''}</div>`;
+      ${lines.length ? `<div class="logline">${esc(lines.join('\n'))}</div>` : ''}${c2Blocks(l)}${stBlocks(l)}${files}${(l.stravaLinks && l.stravaLinks.length) || l.strava ? `<div class="row mt">${(l.stravaLinks && l.stravaLinks.length ? l.stravaLinks : [l.strava]).map((u, i, all) => `<a class="chip strava" href="${esc(u)}" target="_blank" rel="noopener">Strava${all.length > 1 ? ' ' + (i + 1) : ''} ↗</a>`).join('')}</div>` : ''}</div>`;
   }
 
   function logsHTML(ctx) {
@@ -1672,7 +1794,7 @@
           <label><span class="pl">km</span><input class="in" data-pf="km" inputmode="decimal" value="${esc(p.km)}"></label>
           <label><span class="pl">Puls Ø</span><input class="in" data-pf="hr" inputmode="numeric" value="${esc(p.hr)}"></label></div>
           <div class="c2pick" data-pick="${i}"></div>
-          ${p.st ? `<div class="c2head mt"><span class="chip strava">Strava ✓</span> <span class="faint">${esc(p.st.name || '')}</span> <button type="button" class="btn small ghost" data-pstx="${i}">entfernen</button></div>` : ''}
+          ${p.st ? `<div class="c2head mt"><span class="chip strava">Strava ✓</span> <span class="faint">${esc(p.st.name || '')}</span>${p.st.hc || p.st.vc ? ' <span class="chip good">Verlauf ✓</span>' : ' <span class="faint">Verlauf lädt …</span>'} <button type="button" class="btn small ghost" data-pstx="${i}">entfernen</button></div>` : ''}
           ${p.c2 ? `<div class="c2box"><div class="c2head"><span class="chip c2">Concept2 ✓</span> <span class="faint">${esc(c2Summary(p.c2))}</span> <button type="button" class="btn small ghost" data-pc2x="${i}">entfernen</button></div>${c2Chart(p.c2, Math.min(chartW() - 40, 330))}</div>` : ''}</div>`;
       }).join('') || '<div class="faint">Noch kein Bestandteil.</div>';
       $$('.part', list).forEach((row) => {
@@ -1723,6 +1845,9 @@
           if (!st.stLinks.some((l) => String(l).indexOf('/activities/' + a.id) >= 0)) st.stLinks = st.stLinks.map((l) => String(l).trim()).filter(Boolean).concat([stUrl(a.id)]);
           renderParts(); renderLinks();
           toast('Strava übernommen: ' + a.name);
+          api('stStreams', { id: a.id, athlete: ctx.isCoach ? ctx.athlete.name : undefined })
+            .then((r) => { if (p.st && String(p.st.id) === String(a.id)) { p.st = Object.assign({ id: a.id, name: a.name }, r.stream || {}); renderParts(); } })
+            .catch((e) => { if (p.st && String(p.st.id) === String(a.id)) { p.st.hc = []; p.st.vc = []; renderParts(); } toast('Strava-Verlauf nicht geladen: ' + e.message); });
         });
       });
       $$('[data-pc2]', list).forEach((b) => b.onclick = async () => {
@@ -1853,6 +1978,10 @@
         const hadImg = (log && (log.files || []).some((f) => /Concept2/.test(f.part || ''))) || st.files.some((f) => /Concept2/.test(f.part || ''));
         if (!hadImg) parts.filter((p) => p.c2 && p.c2.id).forEach((p) => {
           try { const img = c2Image(p.c2, { sport: p.sport, name: ctx.athlete && ctx.athlete.name, date: fmtShort(payload.date), zones: ctx.zones }); img.part = p.sport + ' · Concept2'; st.files.push(img); } catch (e) { /* Bild optional */ }
+        });
+        const hadSt = (log && (log.files || []).some((f) => /Strava/.test(f.part || ''))) || st.files.some((f) => /Strava/.test(f.part || ''));
+        if (!hadSt) parts.filter((p) => p.st && p.st.id && ((p.st.hc && p.st.hc.some(Boolean)) || (p.st.vc && p.st.vc.some(Boolean)))).forEach((p) => {
+          try { const img = stImage(p.st, { sport: p.sport, name: ctx.athlete && ctx.athlete.name, date: fmtShort(payload.date), zones: ctx.zones }); img.part = p.sport + ' · Strava'; st.files.push(img); } catch (e) { /* Bild optional */ }
         });
       }
       if (!ctx.isCoach && payload.date < minLogDate()) { $('#merr').textContent = 'Einheiten können nur bis zu ' + BACKDAYS + ' Tage rückwirkend eingetragen werden (ab ' + fmtShort(minLogDate()) + ').'; return; }
