@@ -542,23 +542,93 @@
   ];
   const pegelCol = (v) => v >= 200 ? '#d23b2f' : v >= 185 ? '#e0a800' : v >= 150 ? '#2e9e3a' : 'var(--ink-3)';
   const pegelStatus = (v) => v >= 215 ? 'Komplettes Ruderverbot' : v >= 200 ? 'Ruderverbot – nur gesteuerte Boote erlaubt' : v >= 185 ? 'Kein 1x und 2-' : 'Rudern erlaubt';
+  // 2-Tage-Trend aus der HND-Grafik auslesen (die Zahlen gibt es nur im Bild): Achsen werden an den Messwerten kalibriert
+  async function pegelTrend(p) {
+    if (!p || !p.png || !p.meas || p.meas.length < 10) return null;
+    const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = 'data:image/png;base64,' + p.png; });
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, W, H).data;
+    const P = (x, y) => { const k = (y * W + x) * 4; return [d[k], d[k + 1], d[k + 2]]; };
+    const near = (a, b, t) => Math.abs(a[0] - b[0]) <= t && Math.abs(a[1] - b[1]) <= t && Math.abs(a[2] - b[2]) <= t;
+    const FILL = [42, 170, 255], LINE = [0, 0, 255], GRIDB = [26, 107, 160], GRIDG = [114, 114, 114], CYAN = [184, 255, 255], MED = [19, 107, 109], GREY = [181, 181, 181], BLACK = [0, 0, 0];
+    // x-Achse = Zeile mit der längsten schwarzen Linie
+    let axisY = -1;
+    for (let y = H - 1; y > H / 3; y--) { let n = 0; for (let x = 0; x < W; x++) if (near(P(x, y), BLACK, 10)) n++; if (n > W * 0.6) { axisY = y; break; } }
+    if (axisY < 0) return null;
+    const r = axisY - 6;
+    let xL = -1, xR = -1, xEdge = -1; const grid = [];
+    for (let x = 0; x < W; x++) {
+      const c = P(x, r);
+      if (near(c, BLACK, 10)) { if (xL < 0) xL = x; else if (x > xL + 20) xR = x; }
+      if (near(c, FILL, 12)) xEdge = x + 1;
+      if (xL >= 0 && (near(c, GRIDB, 12) || near(c, GRIDG, 12))) grid.push(x);
+    }
+    if (xL < 0 || xR < 0 || xEdge < 0 || grid.length < 2) return null;
+    const diffs = grid.slice(1).map((v, i) => v - grid[i]).sort((a, b) => a - b);
+    const pxh = diffs[Math.floor(diffs.length / 2)] / 48; // Gitterlinien alle 2 Tage
+    const gx0 = Math.max(...grid.filter((v) => v <= xEdge));
+    if (!isFinite(gx0) || !(pxh > 0)) return null;
+    const HR = 3600e3;
+    const mt = p.meas.map((m) => [new Date(m[0] + ':00').getTime(), m[1]]).sort((a, b) => a[0] - b[0]);
+    const tLast = mt[mt.length - 1][0];
+    const tg = new Date(tLast - (xEdge - gx0) / pxh * HR);
+    if (tg.getHours() >= 12) tg.setDate(tg.getDate() + 1);
+    tg.setHours(0, 0, 0, 0);
+    const tGrid = tg.getTime();
+    const xOf = (t) => gx0 + (t - tGrid) / HR * pxh, tOf = (x) => tGrid + (x - gx0) / pxh * HR;
+    // y-Achse an den Messwerten kalibrieren (lineare Regression Pixel → cm)
+    const pairs = [];
+    mt.forEach(([t, v]) => {
+      const x = Math.round(xOf(t));
+      if (x <= xL + 1 || x >= xEdge - 2) return;
+      for (let y = 0; y < axisY; y++) if (near(P(x, y), LINE, 40)) { pairs.push([y, v]); break; }
+    });
+    if (pairs.length < 10) return null;
+    const n = pairs.length, sx = pairs.reduce((s, q) => s + q[0], 0), sy = pairs.reduce((s, q) => s + q[1], 0);
+    const sxx = pairs.reduce((s, q) => s + q[0] * q[0], 0), sxy = pairs.reduce((s, q) => s + q[0] * q[1], 0);
+    const a = (n * sxy - sx * sy) / (n * sxx - sx * sx), b = (sy - a * sx) / n;
+    if (!(a < 0)) return null;
+    const cm = (y) => Math.round(a * y + b);
+    const out = [];
+    for (let x = xEdge + 1; x < xR - 1; x += 2) {
+      if (grid.some((gx) => Math.abs(gx - x) <= 1)) continue;
+      let yUp = null, yMed = null, yLo = null;
+      for (let y = 0; y < axisY; y++) {
+        const c = P(x, y);
+        if (yUp == null && near(c, CYAN, 24)) yUp = y;
+        if (yMed == null && near(c, MED, 30)) yMed = y + 0.5;
+        if (yLo == null && near(c, GREY, 10)) { yLo = y; break; }
+      }
+      if (yMed == null) continue;
+      const v = cm(yMed);
+      out.push({ t: tOf(x), v, hi: Math.max(v, cm(yUp != null ? yUp : yMed)), lo: Math.min(v, cm(yLo != null ? yLo : yMed)) });
+    }
+    return out.length > 5 ? out : null;
+  }
   function pegelCardHTML() { return '<div class="card pegel" id="pegelcard"><div class="row between"><h2>Pegel Würzburg</h2></div><div class="faint mt">Lädt …</div></div>'; }
   async function fillPegelCard() {
     const el = $('#pegelcard');
     if (!el) return;
     try {
-      if (!S.pegel || Date.now() - S.pegel.t > 10 * 60 * 1000) S.pegel = { t: Date.now(), d: (await api('pegel')).pegel };
+      if (!S.pegel || Date.now() - S.pegel.t > 10 * 60 * 1000) {
+        const d = (await api('pegel')).pegel;
+        let trend = null;
+        try { trend = await pegelTrend(d); } catch (e) { trend = null; }
+        S.pegel = { t: Date.now(), d, trend };
+      }
       const box = $('#pegelcard');
-      if (box) box.innerHTML = pegelHTML(S.pegel.d);
+      if (box) box.innerHTML = pegelHTML(S.pegel.d, S.pegel.trend);
     } catch (e) {
       const box = $('#pegelcard');
       if (box) box.innerHTML = `<div class="row between"><h2>Pegel Würzburg</h2></div><div class="faint mt">Pegel gerade nicht abrufbar (${esc(e.message)}).</div>`;
     }
   }
-  function pegelHTML(p) {
+  function pegelHTML(p, trend) {
     const ts = (s) => new Date(s + ':00').getTime();
     const meas = (p.meas || []).map((x) => ({ t: ts(x[0]), v: x[1] })).filter((x) => !isNaN(x.t) && x.v != null).sort((a, b) => a.t - b.t);
-    const fc = (p.fc || []).map((x) => ({ t: ts(x[0]), lo: x[1], hi: x[2], v: (x[1] + x[2]) / 2 })).filter((x) => !isNaN(x.t)).sort((a, b) => a.t - b.t);
+    const fc = trend && trend.length ? trend.slice() : (p.fc || []).map((x) => ({ t: ts(x[0]), lo: x[1], hi: x[2], v: (x[1] + x[2]) / 2 })).filter((x) => !isNaN(x.t)).sort((a, b) => a.t - b.t);
     if (!meas.length) return '<div class="row between"><h2>Pegel Würzburg</h2></div><div class="faint mt">Keine Messwerte verfügbar.</div>';
     const last = meas[meas.length - 1];
     const H = 3600 * 1000;
@@ -580,6 +650,7 @@
       g += `<line x1="${x(t).toFixed(1)}" x2="${x(t).toFixed(1)}" y1="${pt}" y2="${Ht - pb}" stroke="var(--line)" stroke-width=".6"/>`;
       if (t + 12 * H < t1) g += `<text x="${x(t + 12 * H).toFixed(1)}" y="${Ht - pb + 14}" text-anchor="middle" class="ax">${WDS[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.</text>`;
     }
+    for (let t = d0.getTime() - 24 * H; t < t1; t += 6 * H) { if (t <= t0) continue; const hh = new Date(t).getHours(); g += `<line x1="${x(t).toFixed(1)}" x2="${x(t).toFixed(1)}" y1="${Ht - pb}" y2="${Ht - pb + (hh === 0 ? 6 : hh === 12 ? 4.5 : 3)}" stroke="var(--ink-3)" stroke-width="${hh === 0 ? 1.2 : .9}"/>`; }
     // Grenzlinien
     PEGEL_LINES.forEach((l) => { if (l.cm < lo || l.cm > hi) return; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(l.cm).toFixed(1)}" y2="${y(l.cm).toFixed(1)}" stroke="${l.col}" stroke-width="${l.cm === 215 ? 1.6 : 1.2}" ${l.cm === 215 ? 'stroke-dasharray="6 3"' : ''}/><text x="${pl + 3}" y="${(y(l.cm) - 3).toFixed(1)}" text-anchor="start" style="font-size:9px;font-weight:700;fill:${l.col}">${l.cm}</text>`; });
     // farbige Linie (an den Grenzen geteilt)
@@ -613,7 +684,7 @@
     const col = pegelCol(last.v);
     return `<div class="row between"><h2>Pegel Würzburg</h2><span class="faint">${esc(stamp)} Uhr</span></div>
       <div class="pegelnow"><span class="pv" style="color:${col}">${Math.round(last.v)}<small> cm</small></span><span class="ps" style="border-color:${col};color:${col}">${esc(pegelStatus(last.v))}</span></div>
-      ${fend ? `<div class="faint" style="margin:2px 0 4px">Trend bis ${new Date(fend.t).getDate()}.${new Date(fend.t).getMonth() + 1}. ${String(new Date(fend.t).getHours()).padStart(2, '0')}:00 Uhr: ${fend.lo === fend.hi ? fend.lo : fend.lo + '–' + fend.hi} cm${fmax != null && fmax >= 200 ? ' · Spitze bis ' + fmax + ' cm' : ''}</div>` : ''}
+      ${fend ? `<div class="faint" style="margin:2px 0 4px">${trend && trend.length ? '2-Tage-Trend' : 'Vorhersage'} bis ${new Date(fend.t).getDate()}.${new Date(fend.t).getMonth() + 1}. ${String(new Date(fend.t).getHours()).padStart(2, '0')} Uhr: ca. ${Math.round(fend.v)} cm (${fend.lo}–${fend.hi})${fmax != null && fmax >= 200 ? ' · obere Grenze ' + fmax + ' cm' : ''}</div>` : ''}
       <svg class="chart pegelchart" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Pegelverlauf Würzburg mit Trend">${g}</svg>
       <div class="legend pegellegend">${PEGEL_LINES.map((l) => `<span><i style="background:${l.col}"></i>${l.cm} ${esc(l.label)}</span>`).join('')}</div>
       <div class="faint" style="font-size:12px;margin-top:4px">Quelle: <a href="https://www.hnd.bayern.de/pegel/unterer_main/wuerzburg-24042000?vhs_type=trend" target="_blank" rel="noopener">Hochwassernachrichtendienst Bayern</a></div>`;
