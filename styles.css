@@ -311,3 +311,12 @@ a.ergdata { display: inline-block; margin: 8px 0 2px; text-decoration: none; }
 .meter .m-sick { background: var(--warn); }
 .meter .m-missed { background: var(--bad); }
 .meter .m-open { background: var(--ink-3); opacity: .45; }
+/* Pegel Würzburg */
+.pegel .pegelnow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 2px; }
+.pegel .pv { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.pegel .pv small { font-size: 15px; font-weight: 600; }
+.pegel .ps { border: 1.5px solid; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700; }
+.pegel .pegelchart { width: 100%; height: auto; display: block; margin-top: 4px; }
+.pegel .pegelchart .ax { font-size: 9.5px; fill: var(--ink-3); }
+.pegel .pegellegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; margin-top: 2px; }
+.pegel .pegellegend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }

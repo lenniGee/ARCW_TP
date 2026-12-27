@@ -447,7 +447,7 @@
       : `<div class="faint">Verbinde dein Strava-Konto, dann lassen sich deine Aktivitäten direkt ins Protokoll übernehmen.</div><a class="btn small mt stbtn" href="${esc(c.authUrl)}">Mit Strava verbinden</a>`}</div>`;
     const off = $('#stoff'); if (off) off.onclick = async () => { if (!confirm('Strava-Verbindung trennen?')) return; try { const r = await api('stDisconnect', {}); S.st = r.strava; fillStCard(ctx); } catch (e) { toast(e.message); } };
   }
-  const ST_SPORT = (a) => { const t = a.type || ''; if (t === 'VirtualRow' || (t === 'Rowing' && a.trainer)) return 'Ergo'; if (t === 'Rowing') return 'Rudern'; if (/Ride/.test(t)) return a.trainer || t === 'VirtualRide' ? 'Spinning' : 'Rad'; if (/Run/.test(t)) return 'Laufen'; if (/Hike|Walk/.test(t)) return 'Wandern'; if (t === 'Swim') return 'Schwimmen'; if (t === 'InlineSkate') return 'Inliner'; if (t === 'Yoga') return 'Yoga'; return 'Sonstiges'; };
+  const ST_SPORT = (a) => { const t = a.type || ''; if (t === 'VirtualRow' || (t === 'Rowing' && a.trainer)) return 'Ergo'; if (t === 'Rowing') return 'Rudern'; if (/Ride/.test(t)) return a.trainer || t === 'VirtualRide' ? 'Spinning' : 'Rad'; if (/Run/.test(t)) return 'Laufen'; if (/Hike|Walk/.test(t)) return 'Wandern'; if (t === 'AlpineSki' || t === 'Snowboard') return 'Ski (Abfahrt)'; if (t === 'NordicSki' || t === 'BackcountrySki') return 'Ski (Langlauf)'; if (t === 'Swim') return 'Schwimmen'; if (t === 'InlineSkate') return 'Inliner'; if (t === 'Yoga') return 'Yoga'; return 'Sonstiges'; };
   async function fillC2Card(ctx) {
     const el = $('#c2card'); if (!el || ctx.isCoach) return;
     const c = await c2Status();
@@ -532,6 +532,93 @@
     return ctx.plan.weeks.find((w) => w.week === u.week) || null;
   }
 
+
+  // ------------------------------------------------------------ Pegel Würzburg (HND Bayern)
+  const PEGEL_LINES = [
+    { cm: 150, col: '#2e9e3a', label: 'normal' },
+    { cm: 185, col: '#e0a800', label: 'kein 1x / 2-' },
+    { cm: 200, col: '#d23b2f', label: 'Ruderverbot ungesteuert' },
+    { cm: 215, col: '#d23b2f', label: 'komplettes Ruderverbot' }
+  ];
+  const pegelCol = (v) => v >= 200 ? '#d23b2f' : v >= 185 ? '#e0a800' : v >= 150 ? '#2e9e3a' : 'var(--ink-3)';
+  const pegelStatus = (v) => v >= 215 ? 'Komplettes Ruderverbot' : v >= 200 ? 'Ruderverbot – nur gesteuerte Boote erlaubt' : v >= 185 ? 'Kein 1x und 2-' : 'Rudern erlaubt';
+  function pegelCardHTML() { return '<div class="card pegel" id="pegelcard"><div class="row between"><h2>Pegel Würzburg</h2></div><div class="faint mt">Lädt …</div></div>'; }
+  async function fillPegelCard() {
+    const el = $('#pegelcard');
+    if (!el) return;
+    try {
+      if (!S.pegel || Date.now() - S.pegel.t > 10 * 60 * 1000) S.pegel = { t: Date.now(), d: (await api('pegel')).pegel };
+      const box = $('#pegelcard');
+      if (box) box.innerHTML = pegelHTML(S.pegel.d);
+    } catch (e) {
+      const box = $('#pegelcard');
+      if (box) box.innerHTML = `<div class="row between"><h2>Pegel Würzburg</h2></div><div class="faint mt">Pegel gerade nicht abrufbar (${esc(e.message)}).</div>`;
+    }
+  }
+  function pegelHTML(p) {
+    const ts = (s) => new Date(s + ':00').getTime();
+    const meas = (p.meas || []).map((x) => ({ t: ts(x[0]), v: x[1] })).filter((x) => !isNaN(x.t) && x.v != null).sort((a, b) => a.t - b.t);
+    const fc = (p.fc || []).map((x) => ({ t: ts(x[0]), lo: x[1], hi: x[2], v: (x[1] + x[2]) / 2 })).filter((x) => !isNaN(x.t)).sort((a, b) => a.t - b.t);
+    if (!meas.length) return '<div class="row between"><h2>Pegel Würzburg</h2></div><div class="faint mt">Keine Messwerte verfügbar.</div>';
+    const last = meas[meas.length - 1];
+    const H = 3600 * 1000;
+    const t0 = last.t - 48 * H;
+    const t1 = Math.max(fc.length ? fc[fc.length - 1].t : 0, last.t + 6 * H);
+    const vis = meas.filter((x) => x.t >= t0);
+    const allV = vis.map((x) => x.v).concat(fc.map((x) => x.hi), fc.map((x) => x.lo));
+    const lo = Math.floor((Math.min(140, ...allV) - 5) / 10) * 10, hi = Math.ceil((Math.max(225, ...allV) + 5) / 10) * 10;
+    const W = 340, Ht = 210, pl = 30, pr = 8, pt = 10, pb = 24;
+    const x = (t) => pl + (t - t0) / (t1 - t0) * (W - pl - pr);
+    const y = (v) => pt + (hi - v) / (hi - lo) * (Ht - pt - pb);
+    let g = '';
+    // Raster + Tage
+    for (let v = Math.ceil(lo / 25) * 25; v <= hi; v += 25) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)" stroke-width=".6"/><text x="${pl - 4}" y="${(y(v) + 3).toFixed(1)}" text-anchor="end" class="ax">${v}</text>`;
+    const d0 = new Date(t0); d0.setHours(24, 0, 0, 0);
+    const WDS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+    for (let t = d0.getTime(); t < t1; t += 24 * H) {
+      const d = new Date(t);
+      g += `<line x1="${x(t).toFixed(1)}" x2="${x(t).toFixed(1)}" y1="${pt}" y2="${Ht - pb}" stroke="var(--line)" stroke-width=".6"/>`;
+      if (t + 12 * H < t1) g += `<text x="${x(t + 12 * H).toFixed(1)}" y="${Ht - pb + 14}" text-anchor="middle" class="ax">${WDS[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.</text>`;
+    }
+    // Grenzlinien
+    PEGEL_LINES.forEach((l) => { if (l.cm < lo || l.cm > hi) return; g += `<line x1="${pl}" x2="${W - pr}" y1="${y(l.cm).toFixed(1)}" y2="${y(l.cm).toFixed(1)}" stroke="${l.col}" stroke-width="${l.cm === 215 ? 1.6 : 1.2}" ${l.cm === 215 ? 'stroke-dasharray="6 3"' : ''}/><text x="${pl + 3}" y="${(y(l.cm) - 3).toFixed(1)}" text-anchor="start" style="font-size:9px;font-weight:700;fill:${l.col}">${l.cm}</text>`; });
+    // farbige Linie (an den Grenzen geteilt)
+    const seg = (pts, dash, wid) => {
+      let s = '';
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const cuts = [0, 1];
+        PEGEL_LINES.forEach((l) => { if ((a.v - l.cm) * (b.v - l.cm) < 0) cuts.push((l.cm - a.v) / (b.v - a.v)); });
+        cuts.sort((m, n) => m - n);
+        for (let k = 1; k < cuts.length; k++) {
+          const f0 = cuts[k - 1], f1 = cuts[k], fm = (f0 + f1) / 2;
+          const P = (f) => [x(a.t + (b.t - a.t) * f).toFixed(1), y(a.v + (b.v - a.v) * f).toFixed(1)];
+          const p0 = P(f0), p1 = P(f1);
+          s += `<line x1="${p0[0]}" y1="${p0[1]}" x2="${p1[0]}" y2="${p1[1]}" stroke="${pegelCol(a.v + (b.v - a.v) * fm)}" stroke-width="${wid}" stroke-linecap="round" ${dash ? 'stroke-dasharray="5 4"' : ''}/>`;
+        }
+      }
+      return s;
+    };
+    if (fc.length) {
+      const band = fc.map((f) => `${x(f.t).toFixed(1)},${y(f.hi).toFixed(1)}`).concat(fc.slice().reverse().map((f) => `${x(f.t).toFixed(1)},${y(f.lo).toFixed(1)}`));
+      g += `<polygon points="${band.join(' ')}" fill="var(--ink-3)" opacity=".14"/>`;
+      g += seg([{ t: last.t, v: last.v }].concat(fc), true, 2.4);
+    }
+    g += seg(vis, false, 2.6);
+    g += `<line x1="${x(last.t).toFixed(1)}" x2="${x(last.t).toFixed(1)}" y1="${pt}" y2="${Ht - pb}" stroke="var(--ink-2)" stroke-width="1" stroke-dasharray="2 3"/><circle cx="${x(last.t).toFixed(1)}" cy="${y(last.v).toFixed(1)}" r="4" fill="${pegelCol(last.v)}" stroke="var(--surface)" stroke-width="1.5"/>`;
+    if (fc.length) g += `<text x="${(x(last.t) + 4).toFixed(1)}" y="${pt + 9}" class="ax">Trend</text>`;
+    const dt = new Date(last.t);
+    const stamp = `${dt.getDate()}.${dt.getMonth() + 1}. ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    const fmax = fc.length ? Math.max(...fc.map((f) => f.hi)) : null, fend = fc.length ? fc[fc.length - 1] : null;
+    const col = pegelCol(last.v);
+    return `<div class="row between"><h2>Pegel Würzburg</h2><span class="faint">${esc(stamp)} Uhr</span></div>
+      <div class="pegelnow"><span class="pv" style="color:${col}">${Math.round(last.v)}<small> cm</small></span><span class="ps" style="border-color:${col};color:${col}">${esc(pegelStatus(last.v))}</span></div>
+      ${fend ? `<div class="faint" style="margin:2px 0 4px">Trend bis ${new Date(fend.t).getDate()}.${new Date(fend.t).getMonth() + 1}. ${String(new Date(fend.t).getHours()).padStart(2, '0')}:00 Uhr: ${fend.lo === fend.hi ? fend.lo : fend.lo + '–' + fend.hi} cm${fmax != null && fmax >= 200 ? ' · Spitze bis ' + fmax + ' cm' : ''}</div>` : ''}
+      <svg class="chart pegelchart" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Pegelverlauf Würzburg mit Trend">${g}</svg>
+      <div class="legend pegellegend">${PEGEL_LINES.map((l) => `<span><i style="background:${l.col}"></i>${l.cm} ${esc(l.label)}</span>`).join('')}</div>
+      <div class="faint" style="font-size:12px;margin-top:4px">Für uns (ungesteuert) gilt ab 200 cm Ruderverbot. Quelle: <a href="https://www.hnd.bayern.de/pegel/unterer_main/wuerzburg-24042000?vhs_type=trend" target="_blank" rel="noopener">Hochwassernachrichtendienst Bayern</a></div>`;
+  }
+
   function renderToday(app, ctx) {
     const units = ctx.plan.units.filter((u) => u.date === S.date);
     const extra = ctx.logs.filter((l) => l.date === S.date && !units.some((u) => u.key === l.unitKey));
@@ -553,9 +640,11 @@
     if (canLog(ctx, S.date) && S.date <= todayISO()) html += `<button class="btn secondary block mt" id="addextra">+ Zusatzeinheit eintragen</button>`;
     if (!ctx.isCoach) html += c2CardHTML();
     html += installHint();
+    html += pegelCardHTML();
     app.innerHTML = html;
     fillC2Card(ctx);
     fillStCard(ctx);
+    fillPegelCard();
     bindDayNav();
     bindUnitButtons(app, ctx);
     const ax = $('#addextra'); if (ax) ax.onclick = () => openLogForm(ctx, null, null, S.date);
@@ -1070,7 +1159,9 @@
         return `<span class="chip ${cls}" data-ath="${esc(a.name)}">${esc(a.name)}${label}</span>`;
       }).join('') + '</div></div>';
     });
+    html += pegelCardHTML();
     app.innerHTML = html;
+    fillPegelCard();
     bindDayNav();
     $$('[data-cexp]', app).forEach((el) => el.onclick = () => { S.expanded[el.dataset.cexp] = !S.expanded[el.dataset.cexp]; render(); });
     $$('[data-ath]', app).forEach((el) => el.onclick = () => openAthlete(el.dataset.ath));
@@ -1150,7 +1241,7 @@
   }
 
   // ------------------------------------------------------------ Bestandteile aus dem Ablauf erkennen
-  const SPORTS = ['Rudern', 'Ruderbecken', 'Ergo', 'Rad', 'Spinning', 'Inliner', 'Laufen', 'Wandern', 'Schwimmen', 'Hallensport', 'Rumpfkraft', 'Athletik', 'Athletiklehrgang', 'Mobilisation', 'Yoga', 'Dehnen', 'Sonstiges'];
+  const SPORTS = ['Rudern', 'Ruderbecken', 'Ergo', 'Rad', 'Spinning', 'Inliner', 'Laufen', 'Wandern', 'Ski (Abfahrt)', 'Ski (Langlauf)', 'Schwimmen', 'Hallensport', 'Rumpfkraft', 'Athletik', 'Athletiklehrgang', 'Mobilisation', 'Yoga', 'Dehnen', 'Sonstiges'];
   // alte Sammel-Sportarten (aus dem Plan-Parser) auf die neuen Einzel-Sportarten abbilden
   const LEGACY_SPORT = { 'Rad/Spinning': 'Rad', 'Rumpf/Athletik': 'Athletik', 'Mobilität/Yoga': 'Yoga' };
   const SPORT_KEYS = [
@@ -1165,6 +1256,8 @@
     ['Rad', /bike|\brad\b|rad\/|einrollen|radfahren/i],
     ['Inliner', /inliner|inline|skaten|skating/i],
     ['Wandern', /wander|hike|hiking|bergtour/i],
+    ['Ski (Langlauf)', /langlauf|nordic ?ski|skating-ski|skitour/i],
+    ['Ski (Abfahrt)', /ski ?\(abfahrt\)|skifahren|ski alpin|alpinski|alpine ?ski|abfahrtsski|\bski\b/i],
     ['Laufen', /lauf|traben|jogg/i],
     ['Schwimmen', /schwimm/i],
     ['Hallensport', /halle|hallensport|spiele/i],
@@ -1288,6 +1381,8 @@
     else st.parts = [];
     if (st.alt && log && !st.parts.length && log.type === 'kraft') st.parts = [clonePart({ sport: 'Kraft', minutes: log.minutes, km: '', hr: '' })];
     if (st.alt && !log) st.type = 'ausdauer';
+    // Zusatzeinheit: keine Art-Abfrage – Kraft ist ein Bestandteil wie jede andere Sportart
+    if (isExtra) { if (log && log.type === 'kraft' && !st.parts.length) st.parts = [clonePart({ sport: 'Kraft', minutes: log.minutes, km: '', hr: '' })]; st.type = 'ausdauer'; }
     if ((st.type !== 'kraft' || st.alt) && !st.parts.length) st.parts = [emptyPart()];
     const prevHints = log && log.hints ? log.hints : [];
     const hintList = () => {
@@ -1324,8 +1419,7 @@
       if (isExtra) {
         h += `<div class="formsec"><h3>Einheit</h3>
           <label class="f">Bezeichnung</label><input class="in" id="ftitle" value="${esc(log ? log.title : '')}" placeholder="z. B. Lauf, Schwimmen, Kraft">
-          <div class="grid2"><div><label class="f">Datum</label><input class="in" type="date" id="fdate" value="${esc(d)}" max="${todayISO()}" ${ctx.isCoach ? '' : `min="${minLogDate()}"`}></div>
-          <div><label class="f">Art</label><select class="in" id="ftype"><option value="ausdauer" ${!isKraft ? 'selected' : ''}>Ausdauer</option><option value="kraft" ${isKraft ? 'selected' : ''}>Kraft</option></select></div></div></div>`;
+          <label class="f">Datum</label><input class="in" type="date" id="fdate" value="${esc(d)}" max="${todayISO()}" ${ctx.isCoach ? '' : `min="${minLogDate()}"`}></div>`;
       }
       if (!isExtra) {
         const moved = unit && snapDate() !== unit.date;
@@ -1362,7 +1456,7 @@
           return `<label class="check"><input type="checkbox" data-hint="${i}" ${prev && prev.done ? 'checked' : ''}><span>${esc(t)}</span></label>`;
         }).join('')}</div>`;
       }
-      h += `<div class="formsec"><h3>${st.alt ? 'Was hast du stattdessen gemacht?' : isKraft ? 'Kraft' : 'Ausdauer'}</h3>`;
+      h += `<div class="formsec"><h3>${st.alt ? 'Was hast du stattdessen gemacht?' : isExtra ? 'Was hast du gemacht?' : isKraft ? 'Kraft' : 'Ausdauer'}</h3>`;
       const minVal = log ? (log.minutes != null ? log.minutes : '') : (unit && unit.minutes ? unit.minutes : '');
       const weightBlock = () => {
         const ex = exList();
@@ -1379,7 +1473,7 @@
         return w;
       };
       if (!isKraft) {
-        h += `<div class="faint" style="margin:2px 0 8px">${st.alt ? 'Sportart wählen – mehrere Bestandteile möglich. Bei „Kraft“ kannst du unten Übungen und Gewichte eintragen.' : 'Bestandteile der Einheit – aus dem Plan vorausgefüllt. Anpassen, löschen oder ergänzen.'}</div>
+        h += `<div class="faint" style="margin:2px 0 8px">${st.alt || isExtra ? 'Sportart wählen – mehrere Bestandteile möglich. Bei „Kraft“ kannst du unten Übungen und Gewichte eintragen.' : 'Bestandteile der Einheit – aus dem Plan vorausgefüllt. Anpassen, löschen oder ergänzen.'}</div>
           <div id="plist"></div>
           <button type="button" class="btn ghost small" id="addpart">+ Bestandteil hinzufügen</button>
           <div class="ptotal" id="ptotal"></div>`;
@@ -1664,7 +1758,7 @@
         planDate: unit ? unit.date : '',
         unitKey: unit ? unit.key : (log ? log.unitKey : 'extra|' + Date.now()),
         title: isExtra ? (val('ftitle') || 'Zusatzeinheit') : title,
-        type: st.alt ? (parts.length && parts.every((p) => p.sport === 'Kraft') ? 'kraft' : 'ausdauer') : st.type,
+        type: st.alt || isExtra ? (parts.length && parts.every((p) => p.sport === 'Kraft') ? 'kraft' : 'ausdauer') : st.type,
         sport: isK ? 'Kraft' : sportList.join(' + '),
         ersatz: st.alt ? false : st.ersatz,
         alt: st.alt,
