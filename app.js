@@ -270,9 +270,10 @@
     const byYear = (list) => list.filter((e) => !e.year || !yr || e.year === yr);
     if (k && k.blocks && k.order && k.order.length) {
       const want = unit.kraftBlock;
+      // Kraft-Blatt mit nur einem Plan (z. B. B-Junioren): „Plan B/C/D“ im Trainingsplan meint die Progressionsstufe, nicht einen eigenen Block
+      if (k.order.length === 1) return { list: byYear(k.blocks[k.order[0]].exercises), source: 'sheet', block: want || k.order[0] };
       if (want && k.blocks[want]) return { list: byYear(k.blocks[want].exercises), source: 'sheet', block: want };
       if (want) return { list: [], source: '', missing: want };
-      if (k.order.length === 1) return { list: byYear(k.blocks[k.order[0]].exercises), source: 'sheet', block: k.order[0] };
     }
     if (unit.exercises && unit.exercises.length) return { list: unit.exercises.map((e) => ({ name: e.name, reps: e.sets, weighted: true })), source: 'text' };
     return { list: [], source: '' };
