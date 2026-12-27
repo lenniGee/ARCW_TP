@@ -461,13 +461,13 @@
   }
   function stBlocks(l) {
     const ps = (l.parts || []).filter((p) => p.st && p.st.id && (p.st.hc || p.st.vc));
-    return ps.map((p) => `<div class="c2box"><div class="c2head"><span class="chip strava">Strava</span> <b>${esc(p.sport)}</b> <span class="faint">${esc(stSummary(p.st, p.sport))}</span></div>${stChart(p.st, p.sport, chartW() - 40)}${stZoneBar(p.st.zh, 'Zeit in Puls-Zonen')}${stMode(p.st, p.sport) === 'split' ? stZoneBar(p.st.zs, 'Zeit in Split-Zonen') : ''}</div>`).join('');
+    return ps.map((p) => `<div class="c2box"><div class="c2head"><span class="chip strava">Strava</span> <b>${esc(p.sport)}</b> <span class="faint">${esc(stSummary(p.st, p.sport))}</span></div>${stChart(p.st, p.sport, chartW() - 40)}${stZoneBar(p.st.zh, 'Zeit in Puls-Zonen')}</div>`).join('');
   }
   // Bild aus Strava-Daten (wie beim Concept2-Bild; wird beim Speichern wie ein Foto mit abgelegt)
   function stImage(s, meta) {
     const W = 1080, cv = document.createElement('canvas'), m = stMode(s, meta.sport), row = m === 'split';
-    const zhT = stZoneSec(s.zh), zsT = row ? stZoneSec(s.zs) : 0;
-    const H = 450 + 2 * 250 + (zhT ? 184 : 0) + (zsT ? 184 : 0) + 60;
+    const zhT = stZoneSec(s.zh); // außer beim Ergo zählt nur der Puls – Split-Zonen sind im Boot/draußen nicht vergleichbar
+    const H = 450 + 2 * 250 + (zhT ? 184 : 0) + 60;
     cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     const F = (sz, wt) => (wt || 400) + ' ' + sz + 'px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
@@ -486,9 +486,7 @@
     });
     const Z = meta.zones;
     const zHr = Z && Z.hr && Z.hr.length >= 5 ? (v) => { for (let k = 0; k < 5; k++) if (v < Z.hr[k]) return k; return 5; } : null;
-    const zSp = row && Z && Z.sp && Z.sp.length >= 5 ? (v) => { for (let k = 0; k < 5; k++) if (v >= Z.sp[k]) return k; return 5; } : null;
     const hrBands = zHr ? [0, 1, 2, 3, 4, 5].map((k) => [k === 0 ? 0 : Z.hr[k - 1], k === 5 ? 999 : Z.hr[k]]) : null;
-    const spBands = zSp ? [0, 1, 2, 3, 4, 5].map((k) => [k === 5 ? 0 : Z.sp[k], k === 0 ? 999 : Z.sp[k - 1]]) : null;
     const inv = m !== 'speed';
     const pc = (s.vc || []).map((v) => stPaceVal(m, v / 100)).map((x) => (m === 'speed' ? (x > 1 && x < 90 ? x : 0) : (x > 30 && x < (row ? 300 : 1200) ? x : 0)));
     const hc = (s.hc || []).map((v) => (v > 40 ? v : 0));
@@ -519,7 +517,7 @@
       return top + h + 70;
     };
     let y = 470;
-    y = chart(pc, y, 190, '#1c5cab', (stPaceLabel(m) + ' ' + stPaceUnit(m)).toUpperCase() + (zSp ? ' · SPLIT-ZONEN' : inv ? ' (SCHNELLER = OBEN)' : ''), (v) => stPaceFmt(m, v), inv, zSp, spBands);
+    y = chart(pc, y, 190, '#1c5cab', (stPaceLabel(m) + ' ' + stPaceUnit(m)).toUpperCase() + (inv ? ' (SCHNELLER = OBEN)' : ''), (v) => stPaceFmt(m, v), inv, null, null);
     y = chart(hc, y, 190, '#c62828', zHr ? 'PULS (BPM) · PULS-ZONEN' : 'PULS (BPM)', (v) => String(Math.round(v)), false, zHr, hrBands);
     const zbar = (z, tot, label) => {
       g.fillStyle = '#6b737c'; g.font = F(22, 700); g.fillText(label, 48, y);
@@ -530,7 +528,6 @@
       y = ly + 68;
     };
     if (zhT) zbar(s.zh, zhT, 'ZEIT IN PULS-ZONEN');
-    if (zsT) zbar(s.zs, zsT, 'ZEIT IN SPLIT-ZONEN (BOOTSSPLIT – NICHT 1:1 MIT ERGO VERGLEICHBAR)');
     g.fillStyle = '#8b939c'; g.font = F(20); g.fillText('Aus Strava geladen · ARCW Training', 48, H - 24);
     return { data: cv.toDataURL('image/jpeg', 0.85), mime: 'image/jpeg' };
   }
