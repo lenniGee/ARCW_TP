@@ -133,6 +133,7 @@ function handle_(req) {
       case 'stDisconnect': res = stDisconnect_(user); break;
       case 'stActivities': res = stActivities_(user, req.athlete); break;
       case 'stStreams': res = stStreams_(user, req.athlete, req.id); break;
+      case 'file': res = fileData_(user, req.id, req.idx); break;
       default: throw new Error('Unbekannte Aktion');
     }
     res.ok = true;
@@ -310,7 +311,7 @@ function athleteData_(user, athleteName) {
   var kraft = readKraft_(a.kraft);
   var logs = readLogs_(a.name);
   var isCoach = user.role === 'coach';
-  if (!isCoach) logs.forEach(function (l) { l.files = l.files.map(function (f) { return { name: f.name }; }); });
+  if (!isCoach) logs.forEach(function (l) { l.files = l.files.map(function (f) { return { name: f.name, part: f.part || '' }; }); });
   return {
     user: publicUser_(user),
     athlete: publicUser_(a),
@@ -379,6 +380,21 @@ function hallOfFame_(user) {
 }
 
 /* ------------------------------------------------------------------ Protokoll schreiben */
+
+/** Bild aus einem Protokoll-Eintrag laden (Sportler: nur eigene Einträge, Trainer: Sportler im eigenen Bereich). */
+function fileData_(user, logId, idx) {
+  var isCoach = user.role === 'coach';
+  var l = readLogs_(isCoach ? null : user.name).filter(function (x) { return x.id === String(logId); })[0];
+  if (!l) throw new Error('Eintrag nicht gefunden');
+  if (isCoach) {
+    var a = readAccess_().filter(function (u) { return u.name === l.athlete; })[0];
+    if (!a || !inScope_(user, a)) throw new Error('Kein Zugriff auf dieses Bild');
+  } else if (l.athlete !== user.name) throw new Error('Kein Zugriff auf dieses Bild');
+  var f = l.files[Number(idx)];
+  if (!f || !f.id) throw new Error('Bild nicht gefunden');
+  var blob = DriveApp.getFileById(f.id).getBlob();
+  return { name: f.name || '', part: f.part || '', mime: blob.getContentType() || 'image/jpeg', data: Utilities.base64Encode(blob.getBytes()) };
+}
 
 function saveLog_(user, log, files) {
   if (!log || !log.date) throw new Error('Datum fehlt');
