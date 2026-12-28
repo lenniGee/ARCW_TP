@@ -220,6 +220,30 @@
     $('.modal-back', root).onclick = (e) => { if (e.target.classList.contains('modal-back')) close(); };
   }
 
+  // ------------------------------------------------------------ Bild-Ansicht (Fotos aus dem Protokoll)
+  const IMG_CACHE = {};
+  async function openFileView(logId, idx) {
+    const root = $('#modal-root');
+    const key = logId + '|' + idx;
+    root.innerHTML = `<div class="modal-back"><div class="modal imgview" role="dialog" aria-modal="true" aria-label="Bild">
+      <div class="modal-head"><div><h2 id="ivt">Bild</h2><div class="faint" id="ivs"></div></div><button class="iconbtn" id="ivclose" aria-label="Schließen">✕</button></div>
+      <div id="ivbody"><div class="loading">Lädt …</div></div></div></div>`;
+    document.body.style.overflow = 'hidden';
+    const close = () => { root.innerHTML = ''; document.body.style.overflow = ''; };
+    $('#ivclose').onclick = close;
+    $('.modal-back', root).onclick = (e) => { if (e.target.classList.contains('modal-back')) close(); };
+    try {
+      const r = IMG_CACHE[key] || (IMG_CACHE[key] = await api('file', { id: logId, idx: Number(idx) }));
+      if (!$('#ivbody')) return;
+      $('#ivt').textContent = r.part ? r.part : 'Foto';
+      $('#ivs').textContent = (r.name || '').replace(/\.[a-z]+$/i, '').replace(/_/g, ' ');
+      $('#ivbody').innerHTML = `<img src="data:${esc(r.mime)};base64,${r.data}" alt="${esc(r.part || 'Foto')}" style="width:100%;height:auto;border-radius:10px;display:block">
+        <div class="row mt"><a class="btn secondary" download="${esc(r.name || 'bild.jpg')}" href="data:${esc(r.mime)};base64,${r.data}">Bild speichern</a><button class="btn secondary" id="ivok">Schließen</button></div>`;
+      $('#ivok').onclick = close;
+    } catch (e) { delete IMG_CACHE[key]; if ($('#ivbody')) $('#ivbody').innerHTML = `<div class="note">${esc(e.message || 'Bild konnte nicht geladen werden.')}</div>`; }
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-fview]'); if (!b) return; e.preventDefault(); const [id, i] = b.dataset.fview.split('|'); openFileView(id, i); });
+
   function render(state) {
     const app = $('#app');
     if (state === 'loading') { app.innerHTML = '<div class="loading">Lädt …</div>'; return; }
@@ -1142,7 +1166,9 @@
     if (l.ergo) lines.push('Ergo: ' + l.ergo + (l.split ? ' · Split ' + l.split : ''));
     else if (l.split) lines.push('Split: ' + l.split);
     if (l.comment) lines.push('„' + l.comment + '“');
-    const files = ctx.isCoach && l.files && l.files.length ? `<div class="row mt">${l.files.map((f, i) => `<a class="chip zone" href="${esc(f.url)}" target="_blank" rel="noopener">Foto ${i + 1}${f.part ? ' · ' + esc(f.part) : ''}</a>`).join('')}</div>` : '';
+    // Bilder (Concept2-/Strava-Auswertungen, Screenshots, Fotos): in der App ansehen – für Sportler (eigene Einträge) und Trainer
+    const fLabel = (f, i) => /Concept2/.test(f.part || f.name || '') ? 'Concept2-Bild' : /Strava/.test(f.part || f.name || '') ? 'Strava-Bild' : 'Foto ' + (i + 1);
+    const files = l.files && l.files.length && l.id ? `<div class="row mt">${l.files.map((f, i) => `<button type="button" class="chip zone" data-fview="${esc(l.id)}|${i}">📷 ${esc(fLabel(f, i))}${f.part && !/Concept2|Strava/.test(f.part) ? ' · ' + esc(f.part) : f.part ? ' · ' + esc(f.part.split(' · ')[0]) : ''}</button>`).join('')}</div>` : '';
     return `<div class="card"><div class="row between"><div><b>${esc(l.title || 'Einheit')}</b> <span class="faint">${withTitleDate ? '' : fmtShort(l.date)}${l.planDate && l.planDate !== l.date ? ' · geplant ' + fmtShort(l.planDate) : ''}</span></div>
       <div class="row">${l.alt ? '<span class="chip">Alternativ</span>' : ''}${l.sick ? '<span class="chip warn">Krank</span>' : l.missed ? '<span class="chip bad">Verhindert</span>' : (hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : '') + (hasSt(l) ? '<span class="chip strava">Strava ✓</span>' : '') + (l.screenshot ? '<span class="chip good">Screenshot ✓</span>' : (l.type === 'ausdauer' && !hasC2(l) && !hasSt(l) ? '<span class="chip warn">kein Screenshot</span>' : ''))}${canLog(ctx, l.date) ? `<button class="btn small secondary" data-editlog="${esc(l.id)}">Bearbeiten</button>` : ''}</div></div>
       <div class="logline">${esc(logSummary(l))}${l.planMinutes ? ' (geplant ' + l.planMinutes + ' min)' : ''}${l.sport && !pl ? ' · ' + esc(l.sport) : ''}</div>
