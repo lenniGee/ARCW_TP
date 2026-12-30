@@ -331,12 +331,22 @@
     const ivTxt = c.isInterval && iv.length ? iv.length + ' Intervalle · ' + iv.map((x) => fmtSplit(x[1] ? x[0] * 500 / x[1] : 0)).join(' / ') : '';
     return [(c.dist ? fmtNum(c.dist / 1000, 2) + ' km' : ''), (c.time ? fmtMin((c.time + (c.rest || 0)) / 60) + (c.rest ? ' inkl. ' + fmtMin(c.rest / 60) + ' Pause' + (c.restDist ? ' (' + fmtNum(c.restDist) + ' m)' : '') : '') : ''), (c.split ? 'Ø ' + fmtSplit(c.split) + ' /500 m' : ''), (c.watt ? c.watt + ' W' : ''), (c.spm ? 'SF ' + c.spm : ''), (c.hr ? 'HF ' + c.hr : ''), ivTxt].filter(Boolean).join(' · ');
   }
+  // Zeit in Zonen aus den verdichteten Schlagdaten (gleich lange Abschnitte der Arbeitszeit)
+  function c2ZoneTimes(c, Z) {
+    if (!Z || !Z.sp || Z.sp.length < 5) return null;
+    const pc = c.pc || [], hc = c.hc || [], n = Math.max(pc.length, hc.length); if (!n || !c.time) return null;
+    const dt = c.time / n, zw = [0, 0, 0, 0, 0, 0], zh = [0, 0, 0, 0, 0, 0];
+    pc.forEach((v) => { if (!(v > 60 && v < 300)) return; let k = 0; while (k < 5 && v < Z.sp[k]) k++; zw[k] += dt; });
+    if (Z.hr && Z.hr.length >= 5) hc.forEach((v) => { if (!(v > 40)) return; let k = 0; while (k < 5 && v >= Z.hr[k]) k++; zh[k] += dt; });
+    return { zw, zh };
+  }
   // Bild aus Concept2-Daten (wird beim Speichern wie ein Foto mit abgelegt)
   function c2Image(c, meta) {
     const W = 1080, cv = document.createElement('canvas');
     const iv = c.iv || [];
     const mmss = (t) => { t = Math.round(t || 0); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = t % 60; return (h ? h + ':' + pad(m) : m) + ':' + pad(x); };
-    const H = 490 + (iv.length > 1 ? 80 + 46 * iv.length : 0) + 40 + 2 * 250 + 40;
+    const zt = c2ZoneTimes(c, meta.zones), ztH = zt ? stZoneSec(zt.zh) : 0, ztW = zt ? stZoneSec(zt.zw) : 0;
+    const H = 490 + (iv.length > 1 ? 80 + 46 * iv.length : 0) + 40 + 2 * 250 + (ztH ? 184 : 0) + (ztW ? 184 : 0) + 40;
     cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     const F = (sz, wt) => (wt || 400) + ' ' + sz + 'px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
@@ -416,6 +426,16 @@
     y = Math.max(y, 470) + 40;
     y = chart(pc, y, 190, '#1c5cab', zSp ? 'SPLIT /500 M · WATT-ZONEN' : 'SPLIT /500 M (schneller = oben)', fmtSplit, true, zSp, spBands);
     y = chart(hc, y, 190, '#c62828', zHr ? 'PULS (BPM) · PULS-ZONEN' : 'PULS (BPM)', (v) => String(Math.round(v)), false, zHr, hrBands);
+    const zbar = (z, tot, label) => {
+      g.fillStyle = '#6b737c'; g.font = F(22, 700); g.fillText(label, 48, y);
+      let x = 48; const bw = W - 96;
+      z.forEach((sec, k) => { if (!sec) return; const w = bw * sec / tot; g.fillStyle = ZC[k]; g.fillRect(x, y + 14, w, 34); x += w; });
+      let lx = 48, ly = y + 82; g.font = F(22);
+      z.forEach((sec, k) => { if (!sec) return; const t = 'Z' + (k + 1) + ' ' + Math.round(sec / tot * 100) + ' % (' + Math.round(sec / 60) + ' min)'; const tw = g.measureText(t).width; if (lx + tw + 22 > W - 48) { lx = 48; ly += 34; } g.fillStyle = ZC[k]; g.fillRect(lx, ly - 16, 16, 16); g.fillStyle = '#1d232b'; g.fillText(t, lx + 22, ly); lx += tw + 48; });
+      y = ly + 68;
+    };
+    if (ztH) zbar(zt.zh, ztH, 'ZEIT IN PULS-ZONEN');
+    if (ztW) zbar(zt.zw, ztW, 'ZEIT IN WATT-ZONEN');
     g.fillStyle = '#8b939c'; g.font = F(20); g.fillText('Aus dem Concept2-Logbook geladen · ARCW Training', 48, H - 24);
     return { data: cv.toDataURL('image/jpeg', 0.85), mime: 'image/jpeg' };
   }
@@ -436,9 +456,9 @@
     g += `<text x="${pad.l}" y="${h - 3}" class="ax">0</text><text x="${w - pad.r}" y="${h - 3}" text-anchor="end" class="ax">${fmtMin((c.time || 0) / 60)}</text>`;
     return `<div class="legend"><span><i style="background:var(--accent)"></i>Split /500 m (schneller = oben)</span>${okh.length ? '<span><i style="background:var(--bad)"></i>Puls</span>' : ''}</div><svg width="${w}" height="${h}" class="c2chart">${g}</svg>`;
   }
-  function c2Blocks(l) {
+  function c2Blocks(l, Z) {
     const ps = (l.parts || []).filter((p) => p.c2 && p.c2.id);
-    return ps.map((p) => `<div class="c2box"><div class="c2head"><span class="chip c2">Concept2</span> <b>${esc(p.sport)}</b> <span class="faint">${esc(c2Summary(p.c2))}</span></div>${c2Chart(p.c2, chartW() - 40)}</div>`).join('');
+    return ps.map((p) => { const zt = c2ZoneTimes(p.c2, Z); return `<div class="c2box"><div class="c2head"><span class="chip c2">Concept2</span> <b>${esc(p.sport)}</b> <span class="faint">${esc(c2Summary(p.c2))}</span></div>${c2Chart(p.c2, chartW() - 40)}${zt ? stZoneBar(zt.zh, 'Zeit in Puls-Zonen') + stZoneBar(zt.zw, 'Zeit in Watt-Zonen') : ''}</div>`; }).join('');
   }
   // ------------------------------------------------------------ Strava-Verlauf (Tempo + Puls nach Zonen)
   const ST_ZC = ['#9cc3f0', '#3f8ee0', '#0d3a7a', '#eda100', '#eb6834', '#b0272a'];
@@ -620,7 +640,7 @@
     if (logs.length) {
       const l = logs[0];
       status = `<div class="status"><div class="row">${l.sick ? '<span class="chip warn">Krank</span><span class="faint">0 min – gilt als protokolliert</span>' : l.missed ? `<span class="chip bad">Verhindert</span><span class="faint">0 min – zählt als nicht protokolliert${l.comment ? ' · ' + esc(l.comment) : ''}</span>` : `<span class="chip good">✓ ${l.alt ? 'Alternativ' : 'Protokolliert'}${l.date !== unit.date ? ' am ' + fmtShort(l.date) : ''}</span>${l.alt && l.sport ? `<span class="chip">${esc(l.sport)}</span>` : ''}<span class="faint">${esc(logSummary(l))}</span>${hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : ''}${hasSt(l) ? '<span class="chip strava">Strava ✓</span>' : ''}${l.screenshot ? '<span class="chip">Screenshot ✓</span>' : (unit.type === 'ausdauer' && !hasC2(l) && !hasSt(l) ? '<span class="chip warn">kein Screenshot</span>' : '')}`}</div>
-        ${opts.noLog || !canLog(ctx, l.date) ? '' : `<button class="btn small secondary" data-log="${esc(unit.key)}" data-id="${esc(l.id)}">Bearbeiten</button>`}</div>${c2Blocks(l)}${stBlocks(l)}`;
+        ${opts.noLog || !canLog(ctx, l.date) ? '' : `<button class="btn small secondary" data-log="${esc(unit.key)}" data-id="${esc(l.id)}">Bearbeiten</button>`}</div>${c2Blocks(l, ctx.zones)}${stBlocks(l)}`;
     } else {
       const past = unit.date < todayISO();
       const locked = !canLog(ctx, unit.date) && unit.date < todayISO();
@@ -1172,7 +1192,7 @@
     return `<div class="card"><div class="row between"><div><b>${esc(l.title || 'Einheit')}</b> <span class="faint">${withTitleDate ? '' : fmtShort(l.date)}${l.planDate && l.planDate !== l.date ? ' · geplant ' + fmtShort(l.planDate) : ''}</span></div>
       <div class="row">${l.alt ? '<span class="chip">Alternativ</span>' : ''}${l.sick ? '<span class="chip warn">Krank</span>' : l.missed ? '<span class="chip bad">Verhindert</span>' : (hasC2(l) ? '<span class="chip c2">Concept2 ✓</span>' : '') + (hasSt(l) ? '<span class="chip strava">Strava ✓</span>' : '') + (l.screenshot ? '<span class="chip good">Screenshot ✓</span>' : (l.type === 'ausdauer' && !hasC2(l) && !hasSt(l) ? '<span class="chip warn">kein Screenshot</span>' : ''))}${canLog(ctx, l.date) ? `<button class="btn small secondary" data-editlog="${esc(l.id)}">Bearbeiten</button>` : ''}</div></div>
       <div class="logline">${esc(logSummary(l))}${l.planMinutes ? ' (geplant ' + l.planMinutes + ' min)' : ''}${l.sport && !pl ? ' · ' + esc(l.sport) : ''}</div>
-      ${lines.length ? `<div class="logline">${esc(lines.join('\n'))}</div>` : ''}${c2Blocks(l)}${stBlocks(l)}${files}${(l.stravaLinks && l.stravaLinks.length) || l.strava ? `<div class="row mt">${(l.stravaLinks && l.stravaLinks.length ? l.stravaLinks : [l.strava]).map((u, i, all) => `<a class="chip strava" href="${esc(u)}" target="_blank" rel="noopener">Strava${all.length > 1 ? ' ' + (i + 1) : ''} ↗</a>`).join('')}</div>` : ''}</div>`;
+      ${lines.length ? `<div class="logline">${esc(lines.join('\n'))}</div>` : ''}${c2Blocks(l, ctx.zones)}${stBlocks(l)}${files}${(l.stravaLinks && l.stravaLinks.length) || l.strava ? `<div class="row mt">${(l.stravaLinks && l.stravaLinks.length ? l.stravaLinks : [l.strava]).map((u, i, all) => `<a class="chip strava" href="${esc(u)}" target="_blank" rel="noopener">Strava${all.length > 1 ? ' ' + (i + 1) : ''} ↗</a>`).join('')}</div>` : ''}</div>`;
   }
 
   function logsHTML(ctx) {
